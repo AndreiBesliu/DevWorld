@@ -1,6 +1,6 @@
 # Faza 1: lista planurilor (roadmap)
 
-> **Stare:** propunere, 2026-11-29. Așteaptă aprobarea proprietarului. Fiecare plan din listă se scrie în detaliu (ca planurile din Faza 0) și se aprobă înainte de cod (CLAUDE.md: „Work only from an implementation plan”).
+> **Stare:** aprobată de proprietar pe 2026-11-29 („Da, aprob lista”). Fiecare plan din listă se scrie în detaliu (ca planurile din Faza 0) și se aprobă înainte de cod (CLAUDE.md: „Work only from an implementation plan”).
 
 **Sursa:** spec §16.6 (Faza 1, modificată de O21), §4 (hub), §5 (cloud), §6 (aplicațiile), §7 (contractul), §14 (teste), §15 (livrare). Decizii folosite: O18 (fără terminal), O21 (conturi în Faza 1, aplicație unică, „Hub” ales din aplicație), T42 (LAN fără domeniu), T44 (build-uri nesemnate pe hub-ul de test), T45–T47 (rezultatele Fazei 0).
 
