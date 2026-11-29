@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package ipcam.common.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// TimeRange is a half-open interval [start, end) in UTC (T07).
+message TimeRange {
+  google.protobuf.Timestamp start = 1;
+  google.protobuf.Timestamp end = 2;
+}
+
+// PageRequest asks for one page of a list.
+message PageRequest {
+  uint32 page_size = 1 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 500
+  }];
+  string page_token = 2 [(buf.validate.field).string.max_len = 256];
+}
+
+// PageResponse ends a page; an empty token means the last page.
+message PageResponse {
+  string next_page_token = 1;
+}

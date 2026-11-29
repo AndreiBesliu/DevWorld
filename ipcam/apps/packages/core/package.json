@@ -2,11 +2,12 @@
   "name": "@ipcam/core",
   "version": "0.0.0",
   "private": true,
-  "description": "Client code shared by the apps: agerange, random-access decryption of age v1 recordings (spec 10.2).",
+  "description": "Client code shared by the apps: agerange, random-access decryption of age v1 recordings (spec 10.2); the error texts (CTR-13).",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./agerange": "./agerange/index.ts"
+    "./agerange": "./agerange/index.ts",
+    "./i18n": "./i18n/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
@@ -14,7 +15,9 @@
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
-    "@noble/hashes": "2.4.0"
+    "@noble/hashes": "2.4.0",
+    "@ipcam/api": "workspace:*",
+    "@connectrpc/connect": "2.3.0"
   },
   "devDependencies": {
     "@types/node": "26.6.4",

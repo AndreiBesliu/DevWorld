@@ -35,6 +35,8 @@ export default defineConfig(
     // The vendored MediaMTX fork: its web pages' scripts (hls.min.js among them) are
     // upstream's code, kept as upstream wrote them so that a re-vendor stays a copy.
     'hub/third_party/mediamtx/**',
+    // protoc-gen-es output (tools/scripts/gen-contract.sh): regenerated, never edited.
+    'apps/packages/api/src/gen/**',
   ]),
   js.configs.recommended,
   tseslint.configs.recommended,

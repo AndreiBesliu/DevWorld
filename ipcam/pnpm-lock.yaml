@@ -103,6 +103,12 @@ importers:
 
   apps/packages/core:
     dependencies:
+      '@connectrpc/connect':
+        specifier: 2.3.0
+        version: 2.3.0(@bufbuild/protobuf@2.17.0)
+      '@ipcam/api':
+        specifier: workspace:*
+        version: link:../api
       '@noble/ciphers':
         specifier: 2.4.0
         version: 2.4.0
