@@ -185,7 +185,8 @@ jobs:
         run: |
           set -o pipefail
           {
-            sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
+            sudo apt-get update -q > /dev/null &&
+              sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
               "${RUNNER_TEMP}/bin/mediagen" -out "${RUNNER_TEMP}/bin/media" &&
               "${RUNNER_TEMP}/bin/recmediagen" -out "${RUNNER_TEMP}/bin/media" &&
               ls -l "${RUNNER_TEMP}/bin/media"

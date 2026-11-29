@@ -113,7 +113,8 @@ jobs:
         run: |
           set -o pipefail
           {
-            sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
+            sudo apt-get update -q > /dev/null &&
+              sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
               go run ./tools/spikes/video/cmd/mediagen -out "${RUNNER_TEMP}/media" &&
               go run ./tools/spikes/recording/cmd/recmediagen -out "${RUNNER_TEMP}/media" &&
               ls -l "${RUNNER_TEMP}/media"
@@ -197,7 +198,8 @@ jobs:
         run: |
           set -o pipefail
           {
-            sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
+            sudo apt-get update -q > /dev/null &&
+              sudo apt-get install -y --no-install-recommends ffmpeg > /dev/null &&
               go run ./tools/spikes/video/cmd/mediagen -out "${RUNNER_TEMP}/media" &&
               go run ./tools/spikes/recording/cmd/recmediagen -out "${RUNNER_TEMP}/media" &&
               ls -l "${RUNNER_TEMP}/media"
