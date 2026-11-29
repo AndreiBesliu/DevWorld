@@ -1,0 +1,7 @@
+{
+  // Ships TypeScript source; consumers compile it (see @ipcam/core).
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "types": [] },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

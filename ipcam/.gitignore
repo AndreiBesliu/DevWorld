@@ -22,3 +22,4 @@ tools/spikes/upload/cmd/*/uploadreport
 tools/spikes/upload/cmd/*/uploadreport.exe
 hub/cmd/ipcam-hub/ipcam-hub
 hub/cmd/ipcam-hub/ipcam-hub.exe
+.cache/
