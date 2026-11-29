@@ -181,3 +181,11 @@
 ## Ce nu intră aici
 
 `WatchHealth`, `WatchAlerts`, diagnostic, update și restul serviciilor din §7.8 vin în planurile care au nevoie de ele (F1-02…F1-08). Regula ESLint CTR-01 (doar `@ipcam/api` vorbește cu rețeaua) intră în F1-06, odată cu SPA-ul, ca să nu atingă aplicațiile de test din Faza 0. Ascultarea pe LAN (7443) și canalul de date vin în F1-03.
+
+## Abateri de la plan, în timpul execuției
+
+- **Uneltele contractului stau în `tools/contract/go.mod`**, nu în `tools/go.mod`: dependențele lui buf se ciocnesc cu ale lui golangci-lint. Modulul e în afara `go.work`, iar `gen-contract.sh` îl construiește cu `GOWORK=off`.
+- **`go.work` fixează `google.golang.org/genproto`** la o versiune de imediat după împărțirea `googleapis/api`. Altfel, vechiul genproto adus de linters și modulul separat cerut de protovalidate dau un import ambiguu în workspace. Versiunea aleasă nu schimbă lista de build a spike-ului video (R04).
+- **Fuzz-ul acceptă și `aborted` (409)**: un corp valid poate cere o revizie pe care alt input a mutat-o deja. Un corp care nu se decodează e refuzat de Connect cu `invalid_argument` înaintea interceptoarelor, deci fără `ErrorInfo`; aplicația arată textul generic al codului.
+- **`ipcam-hub.yml` testează pachetele Fazei 1 și comanda `serve`**, nu tot `./hub/...`: restul testelor modulului (recorder, upload, cu MediaMTX și media) rulează deja în `ipcam-spike-recording` și `ipcam-spike-upload`, pe Linux și Windows. `-race` doar pe Linux, ca în acele workflow-uri.
+- **`datadir.Ensure` rulează după lacăt**: `serve` ia întâi lacătul din `state/`, apoi creează restul și golește `tmp/`, ca un al doilea hub să nu golească `tmp/`-ul primului.
