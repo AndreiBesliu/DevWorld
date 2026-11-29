@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Stare:** propunere, 2026-11-29; așteaptă aprobarea proprietarului. Primul plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`).
+> **Stare:** aprobat de proprietar pe 2026-11-29 („Da, doar tu”: execuție nativă, apoi o revizie a întregii ramuri). Primul plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`).
 
 **Pe scurt (pentru proprietar).** Nimic vizibil încă în aplicație. Planul pune temelia: limbajul comun prin care aplicația și hub-ul vor vorbi (contractul) și hub-ul ca program care pornește, își păstrează setările cu istoric, ține un jurnal de audit pe care nu-l poate modifica nimeni pe ascuns și scrie loguri fără parole. Toate se verifică automat în CI, pe Linux și Windows.
 
