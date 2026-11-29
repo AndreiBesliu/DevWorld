@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
@@ -149,5 +150,23 @@ func TestStore_InvalidNotApplied(t *testing.T) {
 	// 64 runes is allowed.
 	if _, err := s.UpdateSettings(t.Context(), "dev-a", 1, settings(strings.Repeat("ă", 64), "ro")); err != nil {
 		t.Fatalf("64 runes: %v", err)
+	}
+}
+
+// TestStore_UnknownFieldsDropped: a field this hub does not define is not
+// stored with the settings.
+func TestStore_UnknownFieldsDropped(t *testing.T) {
+	s, _ := newStore(t)
+	next := settings("Hub", "ro")
+	next.ProtoReflect().SetUnknown(protowire.AppendString(protowire.AppendTag(nil, 99, protowire.BytesType), "unchecked"))
+	if _, err := s.UpdateSettings(t.Context(), "dev-a", 0, next); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.Settings(t.Context())
+	if err != nil || len(got.ProtoReflect().GetUnknown()) != 0 {
+		t.Fatalf("stored unknown fields %x, %v; want none", got.ProtoReflect().GetUnknown(), err)
+	}
+	if len(next.ProtoReflect().GetUnknown()) == 0 {
+		t.Fatal("UpdateSettings changed the caller's message")
 	}
 }

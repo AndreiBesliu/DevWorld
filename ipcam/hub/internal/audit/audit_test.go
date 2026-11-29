@@ -143,3 +143,25 @@ func TestAudit_HashVector(t *testing.T) {
 		t.Fatalf("stored hash = %x; want %s", got, want)
 	}
 }
+
+// TestAudit_TypeEditsDetected: values of another type, which SQLite accepts
+// in any column, and a malformed head are reported as broken rows, never
+// as an error that would stop the hub.
+func TestAudit_TypeEditsDetected(t *testing.T) {
+	for query, want := range map[string]int64{
+		"UPDATE audit_log SET ts_ms = 'x' WHERE seq = 5":             5,
+		"UPDATE audit_log SET ts_ms = 1.5 WHERE seq = 6":             6,
+		"UPDATE audit_log SET target = 7 WHERE seq = 3":              3,
+		"UPDATE settings SET value = x'00' WHERE key = 'audit.head'": 10,
+		"UPDATE audit_log SET details = 'text' WHERE seq = 2":        2,
+	} {
+		t.Run(query, func(t *testing.T) {
+			db := openDB(t)
+			appendN(t, db, 10)
+			exec(t, db, query)
+			if bad := verify(t, db); bad != want {
+				t.Fatalf("Verify = %d; want %d", bad, want)
+			}
+		})
+	}
+}

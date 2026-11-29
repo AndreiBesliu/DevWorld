@@ -243,3 +243,19 @@ func FuzzHubService_UpdateSettings(f *testing.F) {
 		}
 	})
 }
+
+// TestHubService_OversizedRequest: a body past the limit is invalid_argument
+// with an ErrorInfo, and is not applied.
+func TestHubService_OversizedRequest(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.hub.UpdateSettings(t.Context(), update("Hub", 0, string(bytes.Repeat([]byte("k"), 70_000))))
+	code, info := errorInfo(t, err)
+	if code != connect.CodeInvalidArgument {
+		t.Fatalf("code %v; want invalid_argument", code)
+	}
+	assertUUIDv7(t, info.GetCorrelationId())
+	got, err := f.hub.GetSettings(t.Context(), connect.NewRequest(&hubv1.GetSettingsRequest{}))
+	if err != nil || got.Msg.GetConfigRevision() != 0 {
+		t.Fatalf("GetSettings = %v, %v; want revision 0", got, err)
+	}
+}

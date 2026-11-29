@@ -103,6 +103,11 @@ func (s *Store) UpdateSettings(ctx context.Context, actor string, expected uint6
 	if next == nil {
 		return 0, &InvalidError{Violations: []string{"settings: required"}}
 	}
+	// Fields this hub does not know are dropped, never stored: protovalidate
+	// cannot check them, and a later hub that knows them must not load a
+	// value that no hub validated (HUB-22).
+	next = proto.CloneOf(next)
+	next.ProtoReflect().SetUnknown(nil)
 	if err := validate(next); err != nil {
 		return 0, err
 	}

@@ -7,6 +7,7 @@
 package logging
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,9 @@ const (
 var secretKey = regexp.MustCompile(`(?i)password|passwd|secret|token|authorization|cookie|private_key|credential`)
 
 // urlUserInfo matches the user info of a URL: rtsp://u:p@cam/ → rtsp://redacted@cam/.
-var urlUserInfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/?#@\s]+@`)
+// A password typed raw may hold '@' or '#', so the user info runs to the last
+// '@' before the path.
+var urlUserInfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/?\s]*@`)
 
 // fileName matches the log files: the day, and the part number after the first.
 var fileName = regexp.MustCompile(`^hub-([0-9]{8})(?:\.([0-9]+))?\.jsonl$`)
@@ -53,9 +56,50 @@ func Redact(_ []string, a slog.Attr) slog.Attr {
 			return slog.String(a.Key, RedactString(v.Error()))
 		case fmt.Stringer:
 			return slog.String(a.Key, RedactString(v.String()))
+		case nil:
+			return a
+		default:
+			// A struct, map or slice: through JSON, with the same rules for
+			// its keys and strings.
+			b, err := json.Marshal(v)
+			if err != nil {
+				return slog.String(a.Key, redacted)
+			}
+			var tree any
+			if err := json.Unmarshal(b, &tree); err != nil {
+				return slog.String(a.Key, redacted)
+			}
+			out, err := json.Marshal(redactTree(tree))
+			if err != nil {
+				return slog.String(a.Key, redacted)
+			}
+			return slog.Any(a.Key, json.RawMessage(out))
 		}
 	}
 	return a
+}
+
+// redactTree applies Redact's rules to a decoded JSON value.
+func redactTree(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, child := range t {
+			if secretKey.MatchString(k) {
+				t[k] = redacted
+			} else {
+				t[k] = redactTree(child)
+			}
+		}
+		return t
+	case []any:
+		for i, child := range t {
+			t[i] = redactTree(child)
+		}
+		return t
+	case string:
+		return RedactString(t)
+	}
+	return v
 }
 
 // NewJSONHandler is a JSON handler on w with Redact.
@@ -153,11 +197,12 @@ func name(day string, part int) string {
 
 // open makes day's part the current file, appending to it, then deletes the
 // oldest files beyond maxFiles.
+//
+// When the new file cannot be opened, the current one stays, so logging
+// goes on in it. An old file that cannot be deleted (on Windows, one that
+// another program holds open) stays until a later rotation: a log is never
+// a reason for the hub not to start.
 func (w *writer) open(day string, part int) error {
-	if w.f != nil {
-		_ = w.f.Close()
-		w.f = nil
-	}
 	path := filepath.Join(w.dir, name(day, part))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // G304: under the hub's logs folder
 	if err != nil {
@@ -168,8 +213,12 @@ func (w *writer) open(day string, part int) error {
 		_ = f.Close()
 		return fmt.Errorf("logging: %w", err)
 	}
+	if w.f != nil {
+		_ = w.f.Close()
+	}
 	w.f, w.day, w.part, w.size = f, day, part, fi.Size()
-	return w.prune()
+	w.prune()
+	return nil
 }
 
 type logFile struct {
@@ -208,16 +257,27 @@ func (w *writer) files() ([]logFile, error) {
 	return out, nil
 }
 
-func (w *writer) prune() error {
+// remove deletes a log file; a test makes it fail.
+var remove = os.Remove
+
+// prune deletes the oldest files beyond maxFiles, never the current one,
+// skipping a file it cannot delete.
+func (w *writer) prune() {
 	files, err := w.files()
 	if err != nil {
-		return err
+		return
 	}
-	for len(files) > maxFiles {
-		if err := os.Remove(filepath.Join(w.dir, files[0].name)); err != nil {
-			return fmt.Errorf("logging: delete an old log: %w", err)
+	current := name(w.day, w.part)
+	extra := len(files) - maxFiles
+	for _, f := range files {
+		if extra <= 0 {
+			return
 		}
-		files = files[1:]
+		if f.name == current {
+			continue
+		}
+		if remove(filepath.Join(w.dir, f.name)) == nil {
+			extra--
+		}
 	}
-	return nil
 }

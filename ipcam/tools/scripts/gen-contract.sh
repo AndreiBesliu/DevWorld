@@ -8,6 +8,8 @@
 # BUF_AGAINST is a git ref (for example origin/main). The breaking check runs
 # only when that ref already holds ipcam/contract/proto.
 set -euo pipefail
+# A failed step exits 1, whatever its own code (buf exits 100 on findings).
+trap 'exit 1' ERR
 
 check=0
 case "${1:-}" in

@@ -8,6 +8,7 @@
 package rpc
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -50,7 +51,26 @@ func New(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(hubv1connect.NewHubServiceHandler(newHubService(deps), opts...))
 	mux.Handle(hubv1connect.NewAuditServiceHandler(&auditService{db: deps.Catalog}, opts...))
-	return mux
+	return limitBody(mux, connect.NewErrorWriter(opts...), deps.Log)
+}
+
+// limitBody refuses a request whose declared body is larger than
+// maxRequestBytes with invalid_argument and an ErrorInfo, before Connect
+// reads it. A body sent without a length (chunked) that grows past the
+// limit is still cut by WithReadMaxBytes, as resource_exhausted without an
+// ErrorInfo.
+func limitBody(next http.Handler, ew *connect.ErrorWriter, log *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > maxRequestBytes {
+			cerr, id := newError(connect.CodeInvalidArgument, commonv1.ErrorReason_ERROR_REASON_UNSPECIFIED,
+				fmt.Errorf("request body of %d bytes is larger than %d", r.ContentLength, maxRequestBytes))
+			log.LogAttrs(r.Context(), slog.LevelInfo, "request too large", slog.String("path", r.URL.Path),
+				slog.String("correlation_id", id), slog.Int64("bytes", r.ContentLength))
+			_ = ew.Write(w, r, cerr)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // maxRequestBytes bounds a request's body: the largest F1-01 request is a

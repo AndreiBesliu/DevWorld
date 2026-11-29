@@ -2,6 +2,7 @@ package logging
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -79,18 +80,55 @@ func TestLogger_Redacts(t *testing.T) {
 		slog.String("rtsp", "rtsp://u:p@cam/"),
 		slog.Any("error", errors.New("dial rtsp://bob:pw@cam: refused")),
 		slog.Group("cam", slog.String("Authorization", "Bearer abc")),
+		slog.String("raw", "rtsp://admin:p@ss#1@cam/live"),
+		slog.Any("camera", struct { //nolint:gosec // G101: fake credentials that must not reach the log
+			URL      string
+			Password string
+			Nested   map[string]string
+		}{URL: "rtsp://a:b9@c/", Password: "pw-struct", Nested: map[string]string{"Authorization": "Bearer zzz"}}),
 	)
 	_ = closer.Close()
 	b, err := os.ReadFile(filepath.Join(dir, "hub-20261129.jsonl")) //nolint:gosec // G304: the test's own file
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leak := range []string{"x-secret-x", "tok-123", "u:p", "hunter2", "admin:", "bob:pw", "Bearer abc"} {
+	for _, leak := range []string{"x-secret-x", "tok-123", "u:p", "hunter2", "admin:", "bob:pw", "Bearer abc", "ss#1", "a:b9", "pw-struct", "Bearer zzz"} {
 		if strings.Contains(string(b), leak) {
 			t.Errorf("the log holds %q: %s", leak, b)
 		}
 	}
-	if !strings.Contains(string(b), "rtsp://redacted@cam/") {
+	if !strings.Contains(string(b), "rtsp://redacted@cam/") || !strings.Contains(string(b), "rtsp://redacted@cam/live") {
 		t.Errorf("the URL lost its host: %s", b)
+	}
+}
+
+// TestLogger_UndeletableOldFileDoesNotStop: an old file that cannot be
+// deleted (on Windows, one another program holds open) is skipped; the
+// logger still opens, writes and keeps the rest pruned.
+func TestLogger_UndeletableOldFileDoesNotStop(t *testing.T) {
+	dir := t.TempDir()
+	for i := range maxFiles + 2 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("hub-202011%02d.jsonl", i+1)), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stuck := filepath.Join(dir, "hub-20201101.jsonl")
+	remove = func(name string) error {
+		if name == stuck {
+			return errors.New("in use")
+		}
+		return os.Remove(name)
+	}
+	t.Cleanup(func() { remove = os.Remove })
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	log, closer, err := New(dir, func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	log.Info("still logging")
+	_ = closer.Close()
+	got := names(t, dir)
+	if len(got) != maxFiles || !slices.Contains(got, "hub-20201101.jsonl") || !slices.Contains(got, "hub-20261129.jsonl") {
+		t.Fatalf("files = %v; want ten: the stuck one, today's and the newest others", got)
 	}
 }

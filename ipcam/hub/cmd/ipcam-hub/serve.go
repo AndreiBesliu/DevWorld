@@ -230,24 +230,39 @@ func (h *hubd) checkAudit(ctx context.Context) error {
 	})
 }
 
+// backupCatchUp is how soon after the start a hub whose newest backup is
+// older than a day backs up: a PC that is off at backupHour still gets its
+// daily copy (§4.6).
+const backupCatchUp = 2 * time.Minute
+
 // backups runs the catalog's Backup every day at backupHour, local time,
+// and once soon after the start when the newest copy is older than a day,
 // until ctx ends.
 func (h *hubd) backups(ctx context.Context) {
 	defer close(h.done)
+	now := time.Now()
+	next := nextBackup(now)
+	if at, ok := catalog.NewestBackup(h.layout.Backup); !ok || now.Sub(at) > 24*time.Hour {
+		next = now.Add(backupCatchUp)
+	}
 	for {
-		now := time.Now()
-		t := time.NewTimer(nextBackup(now).Sub(now))
+		t := time.NewTimer(time.Until(next))
 		select {
 		case <-ctx.Done():
 			t.Stop()
 			return
 		case <-t.C:
 		}
-		if path, err := h.cat.Backup(ctx, h.layout.Backup, time.Now()); err != nil {
-			h.log.Error("backup failed", slog.Any("error", err))
-		} else {
+		path, err := h.cat.Backup(ctx, h.layout.Backup, time.Now())
+		if path != "" {
 			h.log.Info("backup written", slog.String("file", filepath.Base(path)))
 		}
+		if err != nil {
+			h.log.Error("backup failed", slog.Any("error", err))
+		}
+		// After a suspend the timer fires late; the next run is still the
+		// next backupHour.
+		next = nextBackup(time.Now())
 	}
 }
 

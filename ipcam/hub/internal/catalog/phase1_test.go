@@ -105,6 +105,10 @@ func TestBackup_KeepsSeven(t *testing.T) {
 			t.Fatalf("Backup returned %s; want %s", got, want)
 		}
 	}
+	// A crash's temporary file of another day goes at the next backup.
+	if err := os.WriteFile(filepath.Join(dir, "catalog-20261020.db.tmp"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// A second backup on the same day replaces that day's copy.
 	if _, err := db.Backup(t.Context(), dir, day.AddDate(0, 0, 8).Add(time.Hour)); err != nil {
 		t.Fatalf("a second Backup on the same day: %v", err)
@@ -130,5 +134,20 @@ func TestBackup_KeepsSeven(t *testing.T) {
 			t.Fatalf("OpenReadOnly %s: %v", n, err)
 		}
 		_ = b.Close()
+	}
+}
+
+func TestNewestBackup(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok := NewestBackup(dir); ok {
+		t.Fatal("an empty folder has a backup")
+	}
+	db := openTest(t)
+	before := time.Now().Add(-time.Minute)
+	if _, err := db.Backup(t.Context(), dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if at, ok := NewestBackup(dir); !ok || at.Before(before) {
+		t.Fatalf("NewestBackup = %v, %v; want the new copy", at, ok)
 	}
 }

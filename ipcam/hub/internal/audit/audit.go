@@ -36,6 +36,9 @@ const headKey = "audit.head"
 
 const domain = "ipcam-audit-v1"
 
+// errBadHead is a head that is not u64be(seq) ‖ hash.
+var errBadHead = errors.New("audit: malformed head")
+
 // Event is an action to record. Details never holds a secret: it is stored
 // as it is and shown to the hub's admins.
 type Event struct {
@@ -104,7 +107,7 @@ func head(ctx context.Context, tx *sql.Tx) (int64, []byte, error) {
 		return 0, nil, fmt.Errorf("audit: read the head: %w", err)
 	}
 	if len(value) != 8+sha256.Size {
-		return 0, nil, fmt.Errorf("audit: the head is %d bytes; want %d", len(value), 8+sha256.Size)
+		return 0, nil, fmt.Errorf("%w: %d bytes; want %d", errBadHead, len(value), 8+sha256.Size)
 	}
 	return int64(binary.BigEndian.Uint64(value)), value[8:], nil //nolint:gosec // G115: written from an int64 seq ≥ 1
 }
@@ -134,11 +137,18 @@ func rowHash(seq, atMs int64, deviceID, action, target string, details, prev []b
 // the chain is intact. err is for a catalog that cannot be read.
 func Verify(ctx context.Context, db *catalog.DB) (firstBad int64, err error) {
 	err = db.WithTx(ctx, func(tx *sql.Tx) error {
+		// A malformed head is a broken chain, not an unreadable catalog: it
+		// matches no row, so the newest row is reported.
 		headSeq, headHash, err := head(ctx, tx)
-		if err != nil {
+		headBad := errors.Is(err, errBadHead)
+		if err != nil && !headBad {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT seq, ts_ms, device_id, action, target, details, prev_hash, hash FROM audit_log ORDER BY seq")
+		// SQLite stores any type in any column: a ts_ms edited to text or a
+		// real is reported as that row, not as a scan error.
+		rows, err := tx.QueryContext(ctx, `SELECT seq, typeof(ts_ms) = 'integer', CAST(ts_ms AS INTEGER),
+			CAST(device_id AS TEXT), CAST(action AS TEXT), CAST(target AS TEXT), CAST(details AS BLOB), prev_hash, hash
+			FROM audit_log ORDER BY seq`)
 		if err != nil {
 			return fmt.Errorf("audit: read the log: %w", err)
 		}
@@ -147,11 +157,12 @@ func Verify(ctx context.Context, db *catalog.DB) (firstBad int64, err error) {
 		for rows.Next() {
 			var r Row
 			var prev, hash []byte
-			if err := rows.Scan(&r.Seq, &r.AtMs, &r.DeviceID, &r.Action, &r.Target, &r.Details, &prev, &hash); err != nil {
+			var intTime bool
+			if err := rows.Scan(&r.Seq, &intTime, &r.AtMs, &r.DeviceID, &r.Action, &r.Target, &r.Details, &prev, &hash); err != nil {
 				return fmt.Errorf("audit: read the log: %w", err)
 			}
 			want := rowHash(r.Seq, r.AtMs, r.DeviceID, r.Action, r.Target, r.Details, lastHash)
-			if r.Seq != lastSeq+1 || !bytes.Equal(prev, lastHash) || !bytes.Equal(hash, want) {
+			if !intTime || r.Seq != lastSeq+1 || !bytes.Equal(prev, lastHash) || !bytes.Equal(hash, want) {
 				firstBad = r.Seq
 				return nil
 			}
@@ -161,6 +172,8 @@ func Verify(ctx context.Context, db *catalog.DB) (firstBad int64, err error) {
 			return fmt.Errorf("audit: read the log: %w", err)
 		}
 		switch {
+		case headBad:
+			firstBad = max(lastSeq, 1)
 		case headSeq > lastSeq: // the newest rows were cut
 			firstBad = lastSeq + 1
 		case headSeq < lastSeq: // rows after the head, or the head was removed
