@@ -5,6 +5,7 @@ go 1.27.2
 require (
 	buf.build/go/protovalidate v1.4.1
 	c2sp.org/CCTV/age v0.0.0-20260829155415-4448f2097b2d
+	connectrpc.com/connect v1.21.1
 	filippo.io/age v1.3.2
 	github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go v0.0.0
 	github.com/bluenviron/gortsplib/v5 v5.6.6
