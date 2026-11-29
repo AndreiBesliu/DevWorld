@@ -686,19 +686,19 @@ Avem un singur artefact de testat, iar rolurile se scalează separat. Baza de da
 
 | Modul (`cloud/internal/…`) | Responsabilitate | Faza |
 |---|---|---|
-| `auth`, `accounts` | Login cu cheie derivată pe client (T14), TOTP, passkeys, Google/Apple, sesiuni, protecție la credential stuffing; profil, export de date, ștergerea contului (P10) | 2 |
-| `devices` | Dispozitivele logate, cheile lor publice, revocare (trimite `DeviceRevoked` la hub) | 2 |
-| `pairing` | Coduri în stil RFC 8628, revendicare prin QR cu dovadă HMAC (T19), legarea hub → cont | 2 |
+| `auth`, `accounts` | Login cu cheie derivată pe client (T14), TOTP, passkeys, Google/Apple, sesiuni, protecție la credential stuffing; profil, export de date, ștergerea contului (P10) | 1b (O21) |
+| `devices` | Dispozitivele logate, cheile lor publice, revocare (trimite `DeviceRevoked` la hub) | 1b (O21) |
+| `pairing` | Coduri în stil RFC 8628, revendicare prin QR cu dovadă HMAC (T19), legarea hub → cont | 1b (O21) |
 | `presence`, `signaling` | Online/offline, rutare între noduri, relay pentru ofertă/răspuns/candidați, cu autorizare per sesiune | 2 |
 | `turn` | Credențiale TURN: Cloudflare acum, self-hosted mai târziu | 2 |
-| `certs` | Certificat LAN per hub prin ACME DNS-01; DNS autoritar pentru `<domeniu-hub>` (§5.7) | 2, la început (T28, T42) |
+| `certs` | Certificat LAN per hub prin ACME DNS-01; DNS autoritar pentru `<domeniu-hub>` (§5.7) | 1b (T28, T42, O21) |
 | `oauth` | Pagina statică `/oauth/callback` (T11); proxy fără stare (planul B2, §5.6) doar dacă pică poarta din §3.3 | 3 |
 | `keybackup` | Blobul criptat pe client (E7.3, T16) | 3 |
-| `entitlements` | Planuri, drepturi, token semnat pentru hub (O7) | 2 |
-| `audit`, `telemetry` | Evenimentele de securitate ale contului (T13); telemetria minimă (§12.2, §13.6) | 2 |
+| `entitlements` | Planuri, drepturi, token semnat pentru hub (O7) | 1b (O21) |
+| `audit`, `telemetry` | Evenimentele de securitate ale contului (T13); telemetria minimă (§12.2, §13.6) | `audit`: 1b (O21); `telemetry`: 2 |
 | `push` | Rezervat pentru după MVP (P8, §11.6); nu se construiește în MVP | — |
 
-La începutul Fazei 2, când există domeniul (Faza 0-bis), vin înaintea restului `certs`, autentificarea hub-ului pe `link/v1` (rolul `gateway`, fără conturi) și găzduirea statică a SPA-ului (T28, modificată de T42; §16.6). În Faza 1 nu rulează niciun modul cloud.
+În Faza 1a nu rulează niciun modul cloud. Faza 1b (O21), când există domeniul (Faza 0-bis), aduce întâi `certs`, autentificarea hub-ului pe `link/v1` (rolul `gateway`) și găzduirea statică a SPA-ului (T28, modificată de T42; §16.6), apoi conturile. Până la aprobarea bugetului, 1b rulează doar în laborator.
 
 ### 5.2 Conturi și autentificare (P4)
 
