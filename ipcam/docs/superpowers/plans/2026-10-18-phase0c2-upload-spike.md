@@ -1481,6 +1481,8 @@ Rulings: P08, P30 (after c1 Task 13), P46, P48, P50, P51, P52, C2-R7 (g3-01, g3-
 
 ### Task 13: Owner run, report and decisions (PH0-30, PH0-31, PH0-32)
 
+> **Status 2026-11-29: skipped by the owner.** Andy chose to continue without the owner run ("Continua fara test"). No release `spike-upload-v0.1.0` was published and no report was written, so G14, G15 (Phase 0 part) and G17 have **no verdict**: the designed choices (outbox and upload §9.7–§9.9, hub OAuth §3.3/§8.7, ONVIF PullPoint HUB-11) stand unconfirmed on real devices. The spike code and its release workflow stay on the branch, ready if the run is done later; the C2-R7 (c) deletion waits for that report.
+
 Rulings: P05 (Technical Decision), P08 (the owner's pre-release), P22 (G34), P23, P51, P55, C2-R4, C2-R6, C2-R7 (g3-09, g3-12, g3-20; C2-R7 (c)).
 
 **Files:**
