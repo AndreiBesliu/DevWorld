@@ -8,3 +8,10 @@ use (
 	./tools/spikes/upload
 	./tools/spikes/video
 )
+
+// tools/go.mod's linters bring the 2022 google.golang.org/genproto, which
+// still holds googleapis/api; the hub's protovalidate (cel-go) needs the split
+// googleapis/api module. A newer genproto no longer holds that package, so
+// the workspace builds one copy. Module-mode builds (GOWORK=off) need no
+// replace: their graphs never meet.
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20260819154853-08b0e4226688

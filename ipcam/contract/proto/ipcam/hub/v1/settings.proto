@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+
+// HubSettings are the hub's own settings (§4.3). A hub that has never
+// stored them uses display_name "Hub" and language "ro".
+message HubSettings {
+  // The name the apps show for the hub: 1 to 64 characters, no control
+  // characters.
+  string display_name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[^\\p{Cc}]*$"
+  }];
+  // The language of the hub's own texts, such as its notifications.
+  string language = 2 [(buf.validate.field).string = {
+    in: [
+      "ro",
+      "en"
+    ]
+  }];
+}

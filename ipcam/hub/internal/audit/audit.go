@@ -79,7 +79,7 @@ func AppendTx(ctx context.Context, tx *sql.Tx, e Event) error {
 		seq, e.AtMs, e.DeviceID, e.Action, e.Target, details, prev, hash); err != nil {
 		return fmt.Errorf("audit: append %s: %w", e.Action, err)
 	}
-	value := binary.BigEndian.AppendUint64(nil, uint64(seq))
+	value := binary.BigEndian.AppendUint64(nil, uint64(seq)) //nolint:gosec // G115: seq ≥ 1
 	value = append(value, hash...)
 	if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
 		headKey, value); err != nil {
@@ -106,7 +106,7 @@ func head(ctx context.Context, tx *sql.Tx) (int64, []byte, error) {
 	if len(value) != 8+sha256.Size {
 		return 0, nil, fmt.Errorf("audit: the head is %d bytes; want %d", len(value), 8+sha256.Size)
 	}
-	return int64(binary.BigEndian.Uint64(value)), value[8:], nil
+	return int64(binary.BigEndian.Uint64(value)), value[8:], nil //nolint:gosec // G115: written from an int64 seq ≥ 1
 }
 
 // rowHash is the hash of a row (the package comment).
@@ -114,13 +114,13 @@ func rowHash(seq, atMs int64, deviceID, action, target string, details, prev []b
 	h := sha256.New()
 	h.Write([]byte(domain))
 	var n [8]byte
-	binary.BigEndian.PutUint64(n[:], uint64(seq))
+	binary.BigEndian.PutUint64(n[:], uint64(seq)) //nolint:gosec // G115: seq ≥ 1
 	h.Write(n[:])
-	binary.BigEndian.PutUint64(n[:], uint64(atMs))
+	binary.BigEndian.PutUint64(n[:], uint64(atMs)) //nolint:gosec // G115: i64be is the two's complement bits
 	h.Write(n[:])
 	for _, field := range [][]byte{[]byte(deviceID), []byte(action), []byte(target), details} {
 		var l [4]byte
-		binary.BigEndian.PutUint32(l[:], uint32(len(field)))
+		binary.BigEndian.PutUint32(l[:], uint32(len(field))) //nolint:gosec // G115: a field is far below 4 GiB
 		h.Write(l[:])
 		h.Write(field)
 	}
@@ -193,3 +193,9 @@ func List(ctx context.Context, db *catalog.DB, afterSeq int64, limit int) ([]Row
 	})
 	return out, err
 }
+
+// Writer appends events with AppendTx; it is the Auditor of package config.
+type Writer struct{}
+
+// AppendTx is the package's AppendTx.
+func (Writer) AppendTx(ctx context.Context, tx *sql.Tx, e Event) error { return AppendTx(ctx, tx, e) }
