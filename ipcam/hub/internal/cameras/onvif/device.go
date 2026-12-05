@@ -1,4 +1,4 @@
-package events
+package onvif
 
 import (
 	"context"
@@ -15,7 +15,7 @@ const (
 	actionGetSystemDateAndTime = nsTDS + "/GetSystemDateAndTime"
 	actionGetDeviceInformation = nsTDS + "/GetDeviceInformation"
 	actionGetCapabilities      = nsTDS + "/GetCapabilities"
-	actionGetEventCapabilities = nsTEV + "/EventPortType/GetServiceCapabilitiesRequest"
+	actionGetEventCapabilities = NsTEV + "/EventPortType/GetServiceCapabilitiesRequest"
 )
 
 // ProbeResult is what Probe learned of a camera: whether it has an events
@@ -38,7 +38,7 @@ type services struct {
 
 // withTimeout is ctx bounded by the client's call timeout.
 func (c *client) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, c.opts.callTimeout())
+	return context.WithTimeout(ctx, c.opts.CallTimeout)
 }
 
 // syncClock reads the camera's clock with GetSystemDateAndTime, which ONVIF

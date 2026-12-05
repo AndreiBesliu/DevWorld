@@ -36,7 +36,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events/onviftest"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest"
 )
 
 // motionTopic is the topic of the motion notifications that emit queues.

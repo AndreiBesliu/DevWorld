@@ -1,4 +1,4 @@
-package events
+package onvif
 
 import (
 	"bytes"
@@ -20,7 +20,8 @@ const (
 	nsSOAP = "http://www.w3.org/2003/05/soap-envelope"
 	nsTDS  = "http://www.onvif.org/ver10/device/wsdl"
 	nsTRT  = "http://www.onvif.org/ver10/media/wsdl"
-	nsTEV  = "http://www.onvif.org/ver10/events/wsdl"
+	// NsTEV is the events service's namespace.
+	NsTEV  = "http://www.onvif.org/ver10/events/wsdl"
 	nsWSNT = "http://docs.oasis-open.org/wsn/b-2"
 	nsWSA  = "http://www.w3.org/2005/08/addressing"
 	nsTT   = "http://www.onvif.org/ver10/schema"
@@ -47,10 +48,10 @@ var (
 	// ErrNoPullPoint is a camera without an events service with PullPoint
 	// support.
 	ErrNoPullPoint = errors.New("onvif: no events service with PullPoint support")
-	// errGone is a subscription that the camera no longer knows.
-	errGone = errors.New("onvif: the subscription is unknown to the camera")
-	// errFault is any other SOAP fault.
-	errFault = errors.New("onvif: SOAP fault")
+	// ErrGone is a subscription that the camera no longer knows.
+	ErrGone = errors.New("onvif: the subscription is unknown to the camera")
+	// ErrFault is any other SOAP fault.
+	ErrFault = errors.New("onvif: SOAP fault")
 )
 
 // The reasons of Reason.
@@ -109,7 +110,7 @@ func envelope(header, body string) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>`)
 	b.WriteString(`<s:Envelope xmlns:s="` + nsSOAP + `" xmlns:tds="` + nsTDS + `" xmlns:trt="` + nsTRT +
-		`" xmlns:tev="` + nsTEV + `" xmlns:wsnt="` + nsWSNT + `" xmlns:wsa="` + nsWSA + `" xmlns:tt="` + nsTT + `">`)
+		`" xmlns:tev="` + NsTEV + `" xmlns:wsnt="` + nsWSNT + `" xmlns:wsa="` + nsWSA + `" xmlns:tt="` + nsTT + `">`)
 	if header != "" {
 		b.WriteString("<s:Header>" + header + "</s:Header>")
 	}
@@ -156,9 +157,9 @@ func (f *soapFault) err() error {
 		return ErrAuth
 	case strings.Contains(codes, "ResourceUnknown"), strings.Contains(codes, "InvalidPullPoint"),
 		strings.Contains(codes, "UnableToDestroySubscription"), strings.Contains(codes, "SubscriptionNotExist"):
-		return errGone
+		return ErrGone
 	}
-	return errFault
+	return ErrFault
 }
 
 // responseEnvelope is a SOAP response: its fault, or its body's content.

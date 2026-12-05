@@ -1,4 +1,4 @@
-package events
+package onvif
 
 import (
 	"context"
@@ -86,7 +86,7 @@ func (c *client) profileToken(ctx context.Context, media, profile string) (strin
 		video = resp.Profiles
 	}
 	if len(video) == 0 {
-		return "", fmt.Errorf("%w: no media profile", errFault)
+		return "", fmt.Errorf("%w: no media profile", ErrFault)
 	}
 	// A stable sort keeps the camera's order between profiles of one
 	// resolution: its first is its main stream.
@@ -97,7 +97,7 @@ func (c *client) profileToken(ctx context.Context, media, profile string) (strin
 	case ProfileSub:
 		return video[len(video)-1].Token, nil
 	}
-	return "", fmt.Errorf("%w: no profile %q", errFault, profile)
+	return "", fmt.Errorf("%w: no profile %q", ErrFault, profile)
 }
 
 // StreamURI is the RTSP URI of the camera's profile (ProfileMain,
@@ -180,7 +180,7 @@ func (c *client) mediaURI(ctx context.Context, media, action, body string) (stri
 	}
 	uri := strings.TrimSpace(resp.MediaURI.URI)
 	if uri == "" {
-		return "", fmt.Errorf("%w: no URI", errFault)
+		return "", fmt.Errorf("%w: no URI", ErrFault)
 	}
 	return uri, nil
 }

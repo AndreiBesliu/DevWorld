@@ -3,11 +3,12 @@ package events
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 )
 
 // The kinds of Signal (HUB-11, P44).
@@ -36,6 +37,7 @@ type Signal struct {
 }
 
 // Options are a subscription's settings. A zero field takes its default.
+// HTTP, Clock and AuthPause go to the subscription's onvif.Client.
 type Options struct {
 	// HTTP is the client of the SOAP requests; by default one that goes
 	// through no proxy and follows no redirect.
@@ -53,9 +55,6 @@ type Options struct {
 
 // withDefaults is o with its zero fields set to their defaults.
 func (o Options) withDefaults() Options {
-	if o.HTTP == nil {
-		o.HTTP = sharedHTTPClient()
-	}
 	if o.Clock == nil {
 		o.Clock = time.Now
 	}
@@ -94,20 +93,25 @@ func (o Options) retryDelay() time.Duration { return o.UnhealthyAfter / 12 }
 // healthTick is the period of the health check.
 func (o Options) healthTick() time.Duration { return o.UnhealthyAfter / 12 }
 
-// sharedHTTPClient is the default client, one for every camera, so that
-// their idle connections share one pool.
-var sharedHTTPClient = sync.OnceValue(defaultHTTPClient)
+// client is a camera's onvif.Client with the subscription's options.
+type client struct {
+	*onvif.Client
+	opts Options
+}
 
-// defaultHTTPClient reaches a camera on the LAN directly: no proxy of the
-// environment, no redirect.
-func defaultHTTPClient() *http.Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.Proxy = nil
-	tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	return &http.Client{
-		Transport:     tr,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+// newClient is a client of cam with opts' defaults: the onvif.Client's
+// calls get callTimeout.
+func newClient(cam onvif.CameraRef, opts Options) *client {
+	opts = opts.withDefaults()
+	return &client{Client: onvif.NewClient(cam, opts.Client()), opts: opts}
+}
+
+// Client is the onvif.Options of o's subscriptions, for the probes and media
+// calls that go with them: o's HTTP, Clock and AuthPause, and its call
+// timeout.
+func (o Options) Client() onvif.Options {
+	o = o.withDefaults()
+	return onvif.Options{HTTP: o.HTTP, Clock: o.Clock, CallTimeout: o.callTimeout(), AuthPause: o.AuthPause}
 }
 
 // Subscription is a camera's PullPoint subscription, renewed before its
@@ -128,34 +132,34 @@ type Subscription interface {
 
 // Subscribe reads the camera's clock and services and creates a PullPoint
 // subscription, then pulls its messages until Close or ctx's end. Its error's
-// Reason is ReasonAuth, ReasonNoPullPoint, ReasonOnvifPort or
+// onvif.Reason is ReasonAuth, ReasonNoPullPoint, ReasonOnvifPort or
 // ReasonUnreachable.
-func Subscribe(ctx context.Context, cam CameraRef, opts Options) (Subscription, error) {
+func Subscribe(ctx context.Context, cam onvif.CameraRef, opts Options) (Subscription, error) {
 	c := newClient(cam, opts)
-	if err := c.syncClock(ctx); err != nil {
+	if err := c.SyncClock(ctx); err != nil {
 		return nil, err
 	}
-	svc, err := c.services(ctx)
+	svc, err := c.Services(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if svc.events == "" || !svc.pullPoint {
-		return nil, ErrNoPullPoint
+	if svc.Events == "" || !svc.PullPoint {
+		return nil, onvif.ErrNoPullPoint
 	}
-	p, err := c.createPullPoint(ctx, svc.events, c.opts.Term)
+	p, err := c.createPullPoint(ctx, svc.Events, c.opts.Term)
 	if err != nil {
-		if errors.Is(err, errFault) || errors.Is(err, errGone) {
-			return nil, errors.Join(ErrNoPullPoint, err)
+		if errors.Is(err, onvif.ErrFault) || errors.Is(err, onvif.ErrGone) {
+			return nil, errors.Join(onvif.ErrNoPullPoint, err)
 		}
 		return nil, err
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s := &subscription{
-		c: c, events: svc.events, p: p, termStart: c.now(),
+		c: c, events: svc.Events, p: p, termStart: c.Now(),
 		eventsCh: make(chan Event, 256), signalsCh: make(chan Signal, 16),
 		cancel: cancel, done: make(chan struct{}), watchDone: make(chan struct{}),
 	}
-	s.lastOK.Store(c.now())
+	s.lastOK.Store(c.Now())
 	stopOnParent := context.AfterFunc(ctx, cancel)
 	go func() {
 		defer stopOnParent()
@@ -215,7 +219,7 @@ func (s *subscription) Signals() <-chan Signal { return s.signalsCh }
 
 // Healthy implements Subscription.
 func (s *subscription) Healthy() bool {
-	return s.c.now().Sub(s.lastOK.Load()) <= s.c.opts.UnhealthyAfter
+	return s.c.Now().Sub(s.lastOK.Load()) <= s.c.opts.UnhealthyAfter
 }
 
 // Close implements Subscription: it stops the loop, then unsubscribes the
@@ -227,7 +231,7 @@ func (s *subscription) Close(ctx context.Context) error {
 		<-s.watchDone
 		if s.p != nil {
 			s.closeErr = s.c.unsubscribe(ctx, s.p)
-			if errors.Is(s.closeErr, errGone) {
+			if errors.Is(s.closeErr, onvif.ErrGone) {
 				s.closeErr = nil
 			}
 			s.p = nil
@@ -237,7 +241,7 @@ func (s *subscription) Close(ctx context.Context) error {
 }
 
 // ok records a successful request.
-func (s *subscription) ok() { s.lastOK.Store(s.c.now()) }
+func (s *subscription) ok() { s.lastOK.Store(s.c.Now()) }
 
 // sleep waits d, false when ctx ended first.
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -272,14 +276,14 @@ func (s *subscription) loop(ctx context.Context) {
 				continue
 			}
 		}
-		if renewIn := opts.RenewAt - s.c.now().Sub(s.termStart); renewIn <= 0 {
+		if renewIn := opts.RenewAt - s.c.Now().Sub(s.termStart); renewIn <= 0 {
 			err := s.c.renew(ctx, s.p, opts.Term)
 			switch {
 			case err == nil:
 				renewFailures = 0
 				s.ok()
-				s.termStart = s.c.now()
-			case errors.Is(err, errGone):
+				s.termStart = s.c.Now()
+			case errors.Is(err, onvif.ErrGone):
 				s.p = nil
 				continue
 			case ctx.Err() != nil:
@@ -290,7 +294,7 @@ func (s *subscription) loop(ctx context.Context) {
 				// few times, then the subscription is created again: its
 				// term may have lapsed on the camera.
 				renewFailures++
-				if renewFailures >= maxPullFailures || s.c.now().Sub(s.termStart) >= opts.Term {
+				if renewFailures >= maxPullFailures || s.c.Now().Sub(s.termStart) >= opts.Term {
 					s.drop(ctx)
 				}
 				if !sleep(ctx, opts.retryDelay()) {
@@ -299,7 +303,7 @@ func (s *subscription) loop(ctx context.Context) {
 				continue
 			}
 		}
-		wait := min(opts.pullWait(), max(opts.RenewAt-s.c.now().Sub(s.termStart), time.Millisecond))
+		wait := min(opts.pullWait(), max(opts.RenewAt-s.c.Now().Sub(s.termStart), time.Millisecond))
 		msgs, err := s.c.pull(ctx, s.p, wait)
 		switch {
 		case err == nil:
@@ -310,7 +314,7 @@ func (s *subscription) loop(ctx context.Context) {
 			}
 		case ctx.Err() != nil:
 			return
-		case errors.Is(err, errGone):
+		case errors.Is(err, onvif.ErrGone):
 			// Unsubscribed as far as the camera answers: one that says so
 			// wrongly would else fill its PullPoints. A camera that takes
 			// every create but forgets it at once must not get a create
@@ -342,23 +346,23 @@ func (s *subscription) drop(ctx context.Context) {
 // recreate creates the subscription again; false when it failed. It is no
 // success for the health clock: only a Renew or PullMessages is.
 func (s *subscription) recreate(ctx context.Context) bool {
-	if err := s.c.syncClock(ctx); err != nil {
+	if err := s.c.SyncClock(ctx); err != nil {
 		return false
 	}
 	p, err := s.c.createPullPoint(ctx, s.events, s.c.opts.Term)
 	if err != nil {
 		return false
 	}
-	s.p, s.termStart = p, s.c.now()
+	s.p, s.termStart = p, s.c.Now()
 	return true
 }
 
 // deliver sends the messages' events; false when ctx ended first.
 func (s *subscription) deliver(ctx context.Context, msgs []eventMessage) bool {
-	at := s.c.now().UnixMilli()
+	at := s.c.Now().UnixMilli()
 	for _, m := range msgs {
 		topic := strings.TrimSpace(string(m.Topic.TopicKinds))
-		e := Event{Cam: s.c.cam.ID, Topic: topic, AtMs: at, Motion: isMotion(topic, m)}
+		e := Event{Cam: s.c.Cam().ID, Topic: topic, AtMs: at, Motion: isMotion(topic, m)}
 		select {
 		case s.eventsCh <- e:
 		case <-ctx.Done():
@@ -387,7 +391,7 @@ func (s *subscription) watch(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		now := s.c.now()
+		now := s.c.Now()
 		last := s.lastOK.Load()
 		age := now.Sub(last)
 		var kinds []string
@@ -409,7 +413,7 @@ func (s *subscription) watch(ctx context.Context) {
 		}
 		for _, k := range kinds {
 			select {
-			case s.signalsCh <- Signal{Cam: s.c.cam.ID, Kind: k, AtMs: now.UnixMilli()}:
+			case s.signalsCh <- Signal{Cam: s.c.Cam().ID, Kind: k, AtMs: now.UnixMilli()}:
 			case <-ctx.Done():
 				return
 			}

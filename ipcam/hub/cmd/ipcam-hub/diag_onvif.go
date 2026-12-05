@@ -17,7 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	onvif "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
+	onvifevents "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 )
 
 // The types of diag onvif's output lines.
@@ -31,7 +32,7 @@ const (
 )
 
 // onvifOptions are the subscriptions' options; the tests shorten them.
-var onvifOptions = onvif.Options{}
+var onvifOptions = onvifevents.Options{}
 
 // onvifCloseTimeout bounds the unsubscribes at the end of diag onvif.
 const onvifCloseTimeout = 10 * time.Second
@@ -226,7 +227,7 @@ func readCameraLines(stdin io.Reader, serve func(onvif.CameraRef)) error {
 
 // onvifProbe prints a camera's probe line.
 func onvifProbe(ctx context.Context, cam onvif.CameraRef, out *lineWriter) {
-	res, err := onvif.Probe(ctx, cam, onvifOptions)
+	res, err := onvif.Probe(ctx, cam, onvifOptions.Client())
 	if err != nil {
 		out.print(onvifErrorLine{Type: onvifTypeProbe, Cam: cam.ID, Error: onvif.Reason(err)})
 		return
@@ -237,7 +238,7 @@ func onvifProbe(ctx context.Context, cam onvif.CameraRef, out *lineWriter) {
 
 // onvifURIs prints a camera's stream and snapshot URI lines.
 func onvifURIs(ctx context.Context, cam onvif.CameraRef, profile string, out *lineWriter) {
-	stream, snapshot, streamErr, snapshotErr := onvif.MediaURIs(ctx, cam, profile, onvifOptions)
+	stream, snapshot, streamErr, snapshotErr := onvif.MediaURIs(ctx, cam, profile, onvifOptions.Client())
 	for _, u := range []struct {
 		typ, uri string
 		err      error
@@ -253,7 +254,7 @@ func onvifURIs(ctx context.Context, cam onvif.CameraRef, profile string, out *li
 // onvifSubscribe subscribes to a camera and prints its events and signals
 // until ctx ends, then unsubscribes.
 func onvifSubscribe(ctx context.Context, cam onvif.CameraRef, out *lineWriter) {
-	sub, err := onvif.Subscribe(ctx, cam, onvifOptions)
+	sub, err := onvifevents.Subscribe(ctx, cam, onvifOptions)
 	if err != nil {
 		reason := onvif.Reason(err)
 		if reason == onvif.ReasonOnvifPort {

@@ -1,6 +1,7 @@
-// Package events subscribes to an ONVIF camera's events through a PullPoint
-// (HUB-11, §8.2), and reads what the hub needs of its device and media
-// services. Its SOAP requests are its own, over net/http and encoding/xml;
+// Package onvif is the hub's ONVIF client: the logins (§8.2), and what the
+// hub needs of a camera's device and media services. The events package
+// builds its PullPoint subscriptions on its Client. Its SOAP requests are its
+// own, over net/http and encoding/xml;
 // the ONVIF module gives types only, and only from its event, event/topic,
 // xsd, xsd/iso8601, xsd/onvif and device packages (P06).
 //
@@ -8,7 +9,7 @@
 // returns, never enter an error, a log or a printed value of this package:
 // CameraRef redacts them, and transport errors are replaced by errors that
 // name no URL.
-package events
+package onvif
 
 import (
 	"encoding/json"
