@@ -8,7 +8,7 @@ import (
 )
 
 // The simulated camera's WS-Discovery responder (ONVIF Core §7.3): a UDP
-// socket on 127.0.0.1 that answers a Probe for NetworkVideoTransmitter
+// socket on the camera's Host that answers a Probe for NetworkVideoTransmitter
 // with a ProbeMatch of its device service XAddr. CI runners have no
 // multicast, so the tests send their probe unicast to DiscoveryAddr; the
 // hub's scan sends the same probe to the multicast group.
@@ -28,7 +28,7 @@ const maxProbe = 64 << 10
 
 // startDiscovery starts the responder.
 func (s *Sim) startDiscovery() error {
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(s.cfg.Host)})
 	if err != nil {
 		return err
 	}

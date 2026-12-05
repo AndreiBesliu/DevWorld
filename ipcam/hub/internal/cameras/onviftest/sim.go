@@ -93,6 +93,17 @@ type Config struct {
 	RTSP *RTSP
 	// Discovery starts a WS-Discovery responder (discovery.go).
 	Discovery bool
+	// Host is the loopback address the camera listens on, 127.0.0.1 by
+	// default; another 127.0.0.x gives each camera of a discovery test a
+	// host of its own.
+	Host string
+	// WebServer is the Server header of the camera's web answers (a GET).
+	WebServer string
+	// OnvifOff answers 404 on the ONVIF services, as a camera whose ONVIF
+	// is disabled: its web page and RTSP still answer.
+	OnvifOff bool
+	// NoHTTP starts no web server: an RTSP-only camera. XAddr is "".
+	NoHTTP bool
 }
 
 // Request is a request the camera received: its operation, the login method
@@ -156,6 +167,9 @@ func New(cfg Config) *Sim {
 	if cfg.MaxPullPoints <= 0 {
 		cfg.MaxPullPoints = 5
 	}
+	if cfg.Host == "" {
+		cfg.Host = "127.0.0.1"
+	}
 	s := &Sim{cfg: cfg, done: make(chan struct{}), subs: map[int]*pullSub{}, nonces: map[string]bool{},
 		encoders: map[string]Encoder{}, ptz: ptzState{moveStart: time.Now()}}
 	for p, def := range defaultEncoders {
@@ -169,7 +183,16 @@ func New(cfg Config) *Sim {
 			panic("onviftest: RTSP server: " + err.Error())
 		}
 	}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
+	if !cfg.NoHTTP {
+		s.srv = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+		l, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, "0"))
+		if err != nil {
+			panic("onviftest: web server: " + err.Error())
+		}
+		_ = s.srv.Listener.Close()
+		s.srv.Listener = l
+		s.srv.Start()
+	}
 	if cfg.Discovery {
 		if err := s.startDiscovery(); err != nil {
 			panic("onviftest: WS-Discovery responder: " + err.Error())
@@ -179,13 +202,20 @@ func New(cfg Config) *Sim {
 }
 
 // XAddr is the device service's address.
-func (s *Sim) XAddr() string { return s.srv.URL + DevicePath }
+func (s *Sim) XAddr() string {
+	if s.srv == nil {
+		return ""
+	}
+	return s.srv.URL + DevicePath
+}
 
 // Close stops the camera, ending the requests it holds.
 func (s *Sim) Close() {
 	s.closeOnce.Do(func() {
 		close(s.done)
-		s.srv.Close()
+		if s.srv != nil {
+			s.srv.Close()
+		}
 		if s.rtsp != nil {
 			s.rtsp.close()
 		}
@@ -312,8 +342,27 @@ func opOf(body []byte) string {
 	}
 }
 
-// serve answers a request.
+// serve answers a request: a GET with the camera's web page, a request to
+// an ONVIF service of an OnvifOff camera with 404, a SOAP request.
 func (s *Sim) serve(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.WebServer != "" {
+		w.Header().Set("Server", s.cfg.WebServer)
+	}
+	if r.Method == http.MethodGet {
+		s.mu.Lock()
+		s.requests = append(s.requests, Request{Op: "GET " + r.URL.Path, Auth: AuthNone, Accepted: true})
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<html><body>camera</body></html>")
+		return
+	}
+	if s.cfg.OnvifOff {
+		s.mu.Lock()
+		s.requests = append(s.requests, Request{Op: "POST " + r.URL.Path, Auth: AuthNone})
+		s.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		return

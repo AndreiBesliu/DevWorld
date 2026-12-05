@@ -3,6 +3,8 @@ package onviftest
 import (
 	"context"
 	"errors"
+	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,7 @@ type rtspServer struct {
 	sessions map[*gortsplib.ServerConn]*rtspSession
 	active   map[*gortsplib.ServerSession]bool
 	refused  int
+	requests []string // each request's method, with " auth" when it carried credentials
 	wg       sync.WaitGroup
 }
 
@@ -54,10 +57,10 @@ type rtspSession struct {
 	stop    func()
 }
 
-// startRTSP starts the camera's RTSP server on 127.0.0.1.
+// startRTSP starts the camera's RTSP server on its Host.
 func (s *Sim) startRTSP() error {
 	r := &rtspServer{sim: s, sessions: map[*gortsplib.ServerConn]*rtspSession{}, active: map[*gortsplib.ServerSession]bool{}}
-	r.server = &gortsplib.Server{Handler: r, RTSPAddress: "127.0.0.1:0", WriteQueueSize: 4096}
+	r.server = &gortsplib.Server{Handler: r, RTSPAddress: net.JoinHostPort(r.sim.cfg.Host, "0"), WriteQueueSize: 4096}
 	if err := r.server.Start(); err != nil {
 		return err
 	}
@@ -93,6 +96,29 @@ func (s *Sim) RTSPRefused() int {
 	s.rtsp.mu.Lock()
 	defer s.rtsp.mu.Unlock()
 	return s.rtsp.refused
+}
+
+// OnRequest records each request's method, and whether it carried
+// credentials.
+func (r *rtspServer) OnRequest(_ *gortsplib.ServerConn, req *base.Request) {
+	m := string(req.Method)
+	if _, ok := req.Header["Authorization"]; ok {
+		m += " auth"
+	}
+	r.mu.Lock()
+	r.requests = append(r.requests, m)
+	r.mu.Unlock()
+}
+
+// RTSPRequests are the RTSP requests the camera received: each method,
+// with " auth" when it carried credentials.
+func (s *Sim) RTSPRequests() []string {
+	if s.rtsp == nil {
+		return nil
+	}
+	s.rtsp.mu.Lock()
+	defer s.rtsp.mu.Unlock()
+	return slices.Clone(s.rtsp.requests)
 }
 
 // OnSessionClose forgets a closed session.
