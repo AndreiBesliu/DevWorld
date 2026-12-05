@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "ipcam/hub/v1/camera.proto";
+
+// PtzService moves a camera, only along what its probe confirmed (F3,
+// FLW-09). A ContinuousMove stops by itself at its timeout (HUB-10).
+service PtzService {
+  rpc GetPtzCapabilities(GetPtzCapabilitiesRequest) returns (GetPtzCapabilitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ContinuousMove(ContinuousMoveRequest) returns (ContinuousMoveResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc ListPresets(ListPresetsRequest) returns (ListPresetsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GotoPreset(GotoPresetRequest) returns (GotoPresetResponse);
+  rpc SetPreset(SetPresetRequest) returns (SetPresetResponse);
+  rpc RemovePreset(RemovePresetRequest) returns (RemovePresetResponse);
+}
+
+message GetPtzCapabilitiesRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetPtzCapabilitiesResponse {
+  PtzCapabilities caps = 1;
+}
+
+// Velocity is in ONVIF's generic space, -1..1 per axis.
+message Velocity {
+  float pan = 1 [(buf.validate.field).float = {
+    gte: -1
+    lte: 1
+  }];
+  float tilt = 2 [(buf.validate.field).float = {
+    gte: -1
+    lte: 1
+  }];
+  float zoom = 3 [(buf.validate.field).float = {
+    gte: -1
+    lte: 1
+  }];
+}
+
+message ContinuousMoveRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  Velocity velocity = 2 [(buf.validate.field).required = true];
+  // 0.1 to 10 s; unset means 1 s. The hub sends Stop at its end.
+  google.protobuf.Duration timeout = 3 [(buf.validate.field).duration = {
+    gte: {nanos: 100000000}
+    lte: {seconds: 10}
+  }];
+}
+
+message ContinuousMoveResponse {}
+
+message StopRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message StopResponse {}
+
+message Preset {
+  string id = 1;
+  string name = 2;
+}
+
+message ListPresetsRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ListPresetsResponse {
+  repeated Preset presets = 1;
+}
+
+message GotoPresetRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  string preset_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message GotoPresetResponse {}
+
+message SetPresetRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[^\\p{Cc}]*$"
+  }];
+}
+
+message SetPresetResponse {
+  Preset preset = 1;
+}
+
+message RemovePresetRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  string preset_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message RemovePresetResponse {}

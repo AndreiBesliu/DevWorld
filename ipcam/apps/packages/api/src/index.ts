@@ -7,3 +7,6 @@ export * from './gen/ipcam/common/v1/time_pb.js';
 export * from './gen/ipcam/hub/v1/audit_pb.js';
 export * from './gen/ipcam/hub/v1/hub_pb.js';
 export * from './gen/ipcam/hub/v1/settings_pb.js';
+export * from './gen/ipcam/hub/v1/camera_pb.js';
+export * from './gen/ipcam/hub/v1/discovery_pb.js';
+export * from './gen/ipcam/hub/v1/ptz_pb.js';
