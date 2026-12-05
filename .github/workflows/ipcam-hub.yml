@@ -1,6 +1,6 @@
 name: ipcam-hub
 
-# The Phase 1 hub (plan 2026-11-29-phase1-01-contract-and-hubd.md, F1-01): ipcam-hub serve
+# The Phase 1 hub (plans F1-01 2026-11-29-phase1-01-contract-and-hubd.md and F1-03 live LAN): ipcam-hub serve
 # and its packages, and the generated Go contract, on Linux and Windows. The whole hub
 # module's tests, the recorder's and the uploads' with their MediaMTX fork and media,
 # keep running in ipcam-spike-recording and ipcam-spike-upload; this workflow vets the
@@ -55,8 +55,9 @@ jobs:
       # belong to the spike workflows).
       PKGS: >-
         ./hub/internal/audit/... ./hub/internal/cameras/... ./hub/internal/catalog/... ./hub/internal/config/...
-        ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/logging/...
-        ./hub/internal/rpc/... ./contract/gen/go/...
+        ./hub/internal/crypto/... ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/lanapi/...
+        ./hub/internal/live/... ./hub/internal/logging/... ./hub/internal/pairing/... ./hub/internal/rpc/...
+        ./hub/internal/rtcbridge/... ./hub/internal/session/... ./contract/gen/go/...
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,16 +92,17 @@ jobs:
           [[ "${RUNNER_OS}" == Linux ]] && race=(-race)
           {
             go test -count=1 "${race[@]}" ${PKGS} &&
-              go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_)' ./hub/cmd/ipcam-hub/
+              go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_|TestE2E_|TestPorts_)' ./hub/cmd/ipcam-hub/
           } 2>&1 | tee "${RUNNER_TEMP}/test.log"
-      - name: Fuzz the UpdateSettings and AddCamera handlers
+      - name: Fuzz the UpdateSettings and AddCamera handlers and the rtc.v1 frame decoder
         if: runner.os == 'Linux'
         id: fuzz
         run: |
           set -o pipefail
           {
             go test -run '^$' -fuzz '^FuzzHubService_UpdateSettings$' -fuzztime 30s ./hub/internal/rpc/ &&
-              go test -run '^$' -fuzz '^FuzzCameraService_AddCamera$' -fuzztime 30s ./hub/internal/rpc/
+              go test -run '^$' -fuzz '^FuzzCameraService_AddCamera$' -fuzztime 30s ./hub/internal/rpc/ &&
+              go test -run '^$' -fuzz '^FuzzFrameDecode$' -fuzztime 30s ./hub/internal/rtcbridge/
           } 2>&1 | tee "${RUNNER_TEMP}/fuzz.log"
       - name: Show failures as annotations
         if: failure()

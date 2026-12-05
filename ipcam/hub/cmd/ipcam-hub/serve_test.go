@@ -22,23 +22,27 @@ import (
 // runningHub is a serve running in the test's process.
 type runningHub struct {
 	addr   string
+	ports  servePorts
 	stop   context.CancelFunc
 	code   chan int
 	stderr *syncBuffer
 }
 
-// startServe runs serve on data with a loopback debug listener and waits
-// until it serves; it fails the test if serve exits first.
-func startServe(t *testing.T, data string) *runningHub {
+// startServe runs serve on data with a loopback debug listener, free LAN
+// and ICE ports and no mDNS, and waits until it serves; it fails the test
+// if serve exits first. extra are more flags.
+func startServe(t *testing.T, data string, extra ...string) *runningHub {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	h := &runningHub{stop: cancel, code: make(chan int, 1), stderr: &syncBuffer{}}
-	ready := make(chan string, 1)
+	ready := make(chan servePorts, 1)
+	args := append([]string{"--data", data, "--debug-listen", "127.0.0.1:0", "--lan-port", "0", "--ice-port", "0", "--no-mdns"}, extra...)
 	go func() {
-		h.code <- serve(ctx, []string{"--data", data, "--debug-listen", "127.0.0.1:0"}, h.stderr, func(addr string) { ready <- addr })
+		h.code <- serve(ctx, args, h.stderr, func(p servePorts) { ready <- p })
 	}()
 	select {
-	case h.addr = <-ready:
+	case h.ports = <-ready:
+		h.addr = h.ports.Debug
 	case code := <-h.code:
 		cancel()
 		t.Fatalf("serve exited with %d before it served: %s", code, h.stderr)
@@ -113,7 +117,7 @@ func TestServe_StartsAndStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Msg.GetHubId() == "" || info.Msg.GetProtocol().GetApiLevel() != 1 || len(info.Msg.GetComponents()) != 4 { // catalog, audit, config, cameras
+	if info.Msg.GetHubId() == "" || info.Msg.GetProtocol().GetApiLevel() != 1 || len(info.Msg.GetComponents()) != 7 { // catalog, audit, config, cameras, live, session, lanapi
 		t.Fatalf("GetHubInfo = %v", info.Msg)
 	}
 	for _, c := range info.Msg.GetComponents() {

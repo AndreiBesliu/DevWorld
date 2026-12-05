@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+
+// LiveService binds a session's pre-allocated video slots to cameras
+// (spec 7.8, 8.3 steps 6-7, A7). It is served only on the data channel.
+service LiveService {
+  // SetView binds each listed slot; a slot not listed keeps its binding.
+  rpc SetView(SetViewRequest) returns (SetViewResponse);
+  // Negotiate renegotiates SDP in the same PeerConnection, only when the
+  // number of slots or a codec changes.
+  rpc Negotiate(NegotiateRequest) returns (NegotiateResponse);
+  // WatchLiveEvents streams SlotBound and QualityChanged for the session.
+  rpc WatchLiveEvents(WatchLiveEventsRequest) returns (stream WatchLiveEventsResponse);
+}
+
+enum LiveQuality {
+  LIVE_QUALITY_UNSPECIFIED = 0;
+  // The camera's main stream (full screen).
+  LIVE_QUALITY_MAIN = 1;
+  // The substream (grid tiles).
+  LIVE_QUALITY_SUB = 2;
+  // Detached: no RTP is sent on the slot.
+  LIVE_QUALITY_OFF = 3;
+}
+
+message SlotView {
+  uint32 slot = 1 [(buf.validate.field).uint32.lt = 64];
+  // Empty only with LIVE_QUALITY_OFF.
+  string camera_id = 2;
+  LiveQuality quality = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  option (buf.validate.message).cel = {
+    id: "slot_view.camera"
+    message: "camera_id must be a UUID unless quality is OFF"
+    expression: "this.quality == 3 ? this.camera_id == '' : this.camera_id.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')"
+  };
+}
+
+message SetViewRequest {
+  repeated SlotView slots = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 64
+  }];
+}
+
+message SlotEpoch {
+  uint32 slot = 1;
+  // Raised on each new binding of the slot; SlotBound carries it.
+  uint64 binding_epoch = 2;
+}
+
+message SetViewResponse {
+  repeated SlotEpoch slots = 1;
+}
+
+message NegotiateRequest {
+  string offer_sdp = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+}
+
+// The answer is signed with HIK over sha256(offer) || answer || session_id
+// (spec 8.3 step 3).
+message NegotiateResponse {
+  string answer_sdp = 1;
+  bytes signature = 2;
+}
+
+message WatchLiveEventsRequest {}
+
+message WatchLiveEventsResponse {
+  oneof event {
+    SlotBound slot_bound = 1;
+    QualityChanged quality_changed = 2;
+  }
+}
+
+// SlotBound: the slot now carries camera_id from first_rtp_timestamp on
+// (FLW-30); the client shows the new label only once a frame with that
+// RTP timestamp or later is displayed.
+message SlotBound {
+  uint32 slot = 1;
+  string camera_id = 2;
+  uint64 epoch = 3;
+  uint32 first_rtp_timestamp = 4;
+  LiveQuality quality = 5;
+}
+
+message QualityChanged {
+  uint32 slot = 1;
+  LiveQuality quality = 2;
+  // Machine-read: "h265_unsupported", "profile_unsupported", "bandwidth".
+  string reason = 3;
+}

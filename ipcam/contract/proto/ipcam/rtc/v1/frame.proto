@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package ipcam.rtc.v1;
+
+import "google/protobuf/duration.proto";
+import "ipcam/common/v1/errors.proto";
+
+// Frame is the only message on the "rpc" data channel (spec 7.6, T04):
+// each SCTP message holds exactly one, in binary. A call is addressed by
+// the Connect name of its procedure; the hub hands it to the generated
+// connect-go handler.
+message Frame {
+  // Allocated by the client, increasing and unique within the session.
+  uint64 call_id = 1;
+  oneof body {
+    // Opens the call (client).
+    CallOpen open = 2;
+    // One message of the call, request or response, or a fragment of it:
+    // the bare protobuf of the method's input or output type, without
+    // Connect's 5-byte envelope and without compression.
+    bytes message = 3;
+    // The hub's last frame of the call.
+    CallClose close = 4;
+    // The client gives up: the hub stops the work and closes the bulk
+    // channel.
+    Cancel cancel = 5;
+    // The client sends no more messages.
+    HalfClose half_close = 6;
+  }
+  // True when another fragment of the same message follows.
+  bool continued = 7;
+}
+
+message CallOpen {
+  // Such as "/ipcam.hub.v1.PtzService/ContinuousMove".
+  string procedure = 1;
+  // The Connect request's headers: correlation-id, idempotency-key,
+  // accept-language.
+  map<string, string> metadata = 2;
+  google.protobuf.Duration timeout = 3;
+}
+
+message CallClose {
+  // OK or the error (spec 7.7).
+  ipcam.common.v1.Status status = 1;
+  // The bytes sent on bulk/<call_id>, when the call used one.
+  int64 bulk_bytes = 2;
+}
+
+message Cancel {}
+
+message HalfClose {}

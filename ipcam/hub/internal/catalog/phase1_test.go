@@ -130,6 +130,29 @@ func TestMigration_Cameras(t *testing.T) {
 	}
 }
 
+// TestMigration_TrustedDevices: a device key is trusted once, with the
+// owner's role only, and the pinning path is checked.
+func TestMigration_TrustedDevices(t *testing.T) {
+	db := openTest(t)
+	ctx := t.Context()
+	exec := func(q string) error {
+		_, err := db.sql.ExecContext(ctx, q)
+		return err
+	}
+	if err := exec("INSERT INTO trusted_devices VALUES ('d1', x'01', 'Galaxy A54', 'owner', 'qr', 1)"); err != nil {
+		t.Fatalf("the owner: %v", err)
+	}
+	if err := exec("INSERT INTO trusted_devices VALUES ('d2', x'01', 'again', 'owner', 'qr', 1)"); err == nil {
+		t.Error("the same key was trusted twice")
+	}
+	if err := exec("INSERT INTO trusted_devices VALUES ('d3', x'02', 'x', 'viewer', 'qr', 1)"); err == nil {
+		t.Error("a 'viewer' was stored")
+	}
+	if err := exec("INSERT INTO trusted_devices VALUES ('d4', x'03', 'x', 'owner', 'cloud', 1)"); err == nil {
+		t.Error("a device pinned via 'cloud' was stored")
+	}
+}
+
 // TestBackup_KeepsSeven: a backup a day for nine days leaves the newest
 // seven copies, each an openable catalog.
 func TestBackup_KeepsSeven(t *testing.T) {

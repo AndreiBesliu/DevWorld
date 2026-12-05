@@ -150,6 +150,7 @@ type Mover struct {
 	mu    sync.Mutex
 	gen   uint64 // the current move's number; a timer of an older one does nothing
 	timer *time.Timer
+	owner string // who started the armed move; "" for none or unknown
 }
 
 // NewMover is a Mover of the camera's head for profile, with the axes a
@@ -164,6 +165,12 @@ func NewMover(c *onvif.Client, profile string, confirmed Axes, log *slog.Logger)
 // Move starts a move at v and arms the automatic Stop at timeout; a Move
 // before it fires re-arms it.
 func (m *Mover) Move(ctx context.Context, v onvif.Velocity, timeout time.Duration) error {
+	return m.MoveOwned(ctx, "", v, timeout)
+}
+
+// MoveOwned is Move on behalf of owner (a live session), whose StopOwned
+// stops the head while this move is the armed one (X4).
+func (m *Mover) MoveOwned(ctx context.Context, owner string, v onvif.Velocity, timeout time.Duration) error {
 	if (v.Pan != 0 && !m.confirmed.Pan) || (v.Tilt != 0 && !m.confirmed.Tilt) || (v.Zoom != 0 && !m.confirmed.Zoom) {
 		return ErrPTZNotSupported
 	}
@@ -181,8 +188,21 @@ func (m *Mover) Move(ctx context.Context, v onvif.Velocity, timeout time.Duratio
 		return err
 	}
 	gen := m.gen
+	m.owner = owner
 	m.timer = time.AfterFunc(timeout, func() { m.autoStop(gen) })
 	return nil
+}
+
+// StopOwned stops the head at once when the armed move is owner's; it does
+// nothing when another move or none is armed.
+func (m *Mover) StopOwned(ctx context.Context, owner string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if owner == "" || m.timer == nil || m.owner != owner {
+		return nil
+	}
+	m.disarm()
+	return m.c.Stop(ctx, m.profile)
 }
 
 // Stop stops the head and disarms the automatic Stop.
@@ -199,6 +219,7 @@ func (m *Mover) disarm() {
 		m.timer.Stop()
 		m.timer = nil
 	}
+	m.owner = ""
 	m.gen++
 }
 
@@ -211,6 +232,7 @@ func (m *Mover) autoStop(gen uint64) {
 		return
 	}
 	m.timer = nil
+	m.owner = ""
 	m.gen++
 	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()

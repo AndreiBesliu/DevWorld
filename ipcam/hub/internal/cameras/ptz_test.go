@@ -130,6 +130,38 @@ func TestMover_RepeatedMoveExtends(t *testing.T) {
 	}
 }
 
+// TestMover_StopOwned (X4): StopOwned stops only the armed move of its
+// owner; another session's move, or a move another session took over,
+// keeps going.
+func TestMover_StopOwned(t *testing.T) {
+	s, c := ptzCamera(t, &onviftest.PTZ{Pan: true, Tilt: true})
+	m := NewMover(c, onviftest.MainProfile, Axes{Pan: true}, nil)
+	if err := m.MoveOwned(t.Context(), "a", onvif.Velocity{Pan: 0.5}, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopOwned(t.Context(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MoveOwned(t.Context(), "b", onvif.Velocity{Pan: -0.5}, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopOwned(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	if calls := s.PTZCalls(); len(calls) != 2 {
+		t.Fatalf("calls %+v; want the two moves only", calls)
+	}
+	if err := m.StopOwned(t.Context(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopOwned(t.Context(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	if calls := s.PTZCalls(); len(calls) != 3 || calls[2].Op != "Stop" {
+		t.Fatalf("calls %+v; want one Stop for b", calls)
+	}
+}
+
 // TestMover_UnconfirmedAxisRefused (FLW-09): a move on an axis the probe
 // did not confirm is refused, and nothing reaches the camera.
 func TestMover_UnconfirmedAxisRefused(t *testing.T) {

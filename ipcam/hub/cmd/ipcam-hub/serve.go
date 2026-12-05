@@ -31,14 +31,18 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/datadir"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/lanapi"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/logging"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/pairing"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rpc"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/session"
 )
 
 // exitUsage is serve's exit code for bad flags.
 const exitUsage = 2
 
-const serveUsage = "ipcam-hub serve --data <dir> [--debug-listen 127.0.0.1:<port>]"
+const serveUsage = "ipcam-hub serve --data <dir> [--debug-listen 127.0.0.1:<port>] [--lan-port 7443] [--ice-port 7445] [--no-mdns]"
 
 // backupHour is the local hour of the daily catalog backup (§4.6).
 const backupHour = 3
@@ -51,6 +55,13 @@ func serveCommand(args []string, stderr io.Writer) int {
 	return serve(ctx, args, stderr, nil)
 }
 
+// servePorts are where a started serve listens.
+type servePorts struct {
+	// Debug is the debug listener's address, empty without one.
+	Debug    string
+	LAN, ICE int
+}
+
 // startFailed writes serve's one startup error line to stderr.
 func startFailed(stderr io.Writer, step string, err error) {
 	log := slog.New(logging.NewJSONHandler(stderr, slog.LevelInfo))
@@ -58,13 +69,18 @@ func startFailed(stderr io.Writer, step string, err error) {
 }
 
 // serve is serveCommand on ctx: it stops when ctx ends. ready, when set, gets
-// the debug listener's address (empty without one) once the hub serves.
-func serve(ctx context.Context, args []string, stderr io.Writer, ready func(addr string)) int {
+// the ports once the hub serves.
+func serve(ctx context.Context, args []string, stderr io.Writer, ready func(servePorts)) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dataDir := flags.String("data", "", "the hub's data folder")
 	debugListen := flags.String("debug-listen", "", "serve the Connect services on this loopback address")
-	if err := flags.Parse(args); err != nil || *dataDir == "" || flags.NArg() != 0 {
+	var o startOptions
+	flags.IntVar(&o.lanPort, "lan-port", lanapi.DefaultPort, "the LAN API's TCP port; 0 picks one")
+	flags.IntVar(&o.icePort, "ice-port", session.DefaultICEPort, "the live sessions' ICE UDP port; 0 picks one")
+	noMDNS := flags.Bool("no-mdns", false, "neither announce the hub nor resolve .local candidates")
+	if err := flags.Parse(args); err != nil || *dataDir == "" || flags.NArg() != 0 ||
+		o.lanPort < 0 || o.lanPort > 65535 || o.icePort < 0 || o.icePort > 65535 {
 		_, _ = fmt.Fprintln(stderr, "usage: "+serveUsage)
 		return exitUsage
 	}
@@ -98,16 +114,18 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready func(addr
 		return exitFatal
 	}
 	defer func() { _ = logCloser.Close() }()
+	o.debugListen, o.mdns, o.stderr = *debugListen, !*noMDNS, stderr
 	h := &hubd{layout: layout, log: log, started: time.Now()}
-	if step, err := h.start(ctx, *debugListen); err != nil {
+	if step, err := h.start(ctx, o); err != nil {
 		h.stop()
 		log.Error("start failed", slog.String("step", step), slog.Any("error", err))
 		startFailed(stderr, step, err)
 		return exitFatal
 	}
-	log.Info("started", slog.String("hub_id", h.hubID), slog.String("debug_listen", h.addr()))
+	log.Info("started", slog.String("hub_id", h.hubID), slog.String("debug_listen", h.addr()),
+		slog.Int("lan_port", h.lan.Port()), slog.Int("ice_port", h.sess.ICEPort()))
 	if ready != nil {
-		ready(h.addr())
+		ready(servePorts{Debug: h.addr(), LAN: h.lan.Port(), ICE: h.sess.ICEPort()})
 	}
 	<-ctx.Done()
 	h.stop()
@@ -138,15 +156,25 @@ type hubd struct {
 	log     *slog.Logger
 	started time.Time
 
-	hubID  string
-	cat    *catalog.DB
-	comps  *health.Components
-	cfg    *config.Store
-	cams   *cameras.Service
-	ln     net.Listener
-	srv    *http.Server
-	cancel context.CancelFunc // the backup loop's
-	done   chan struct{}      // closed when the backup loop returns
+	hubID string
+	cat   *catalog.DB
+	comps *health.Components
+	cfg   *config.Store
+	cams  *cameras.Service
+	id    *crypto.Identity
+	pair  *pairing.Pairing
+	live  live.Gateway
+	sess  *session.Manager
+	lan   *lanapi.Server
+	// lanCancel stops the LAN API and the streams loop; lanDone closes
+	// when both returned.
+	lanCancel context.CancelFunc
+	lanDone   *sync.WaitGroup
+	streams   chan struct{} // a change of the cameras' streams
+	ln        net.Listener
+	srv       *http.Server
+	cancel    context.CancelFunc // the backup loop's
+	done      chan struct{}      // closed when the backup loop returns
 }
 
 func (h *hubd) addr() string {
@@ -156,8 +184,17 @@ func (h *hubd) addr() string {
 	return h.ln.Addr().String()
 }
 
+// startOptions are serve's flags that start uses.
+type startOptions struct {
+	debugListen      string
+	lanPort, icePort int
+	mdns             bool
+	stderr           io.Writer
+}
+
 // start opens the hub's parts and returns the step that failed.
-func (h *hubd) start(ctx context.Context, debugListen string) (step string, err error) {
+func (h *hubd) start(ctx context.Context, o startOptions) (step string, err error) {
+	debugListen := o.debugListen
 	if h.hubID, err = readOrCreateHubID(h.layout.State); err != nil {
 		return "hub_id", err
 	}
@@ -180,7 +217,26 @@ func (h *hubd) start(ctx context.Context, debugListen string) (step string, err 
 		return "sealer", err
 	}
 	camHealth := newCameraHealth(h.comps)
-	h.cams = cameras.New(cameras.Deps{Catalog: h.cat, Config: h.cfg, Sealer: sealer, Log: h.log, OnHealth: camHealth.set})
+	h.streams = make(chan struct{}, 1)
+	h.cams = cameras.New(cameras.Deps{Catalog: h.cat, Config: h.cfg, Sealer: sealer, Log: h.log, OnHealth: camHealth.set,
+		OnStreamsChanged: h.streamsChanged})
+	protocol := &commonv1.ProtocolInfo{Component: "hub", BuildVersion: buildVersion(), ApiLevel: 1, MinPeerApiLevel: 1}
+	deps := rpc.Deps{
+		HubID:     h.hubID,
+		Protocol:  protocol,
+		StartedAt: h.started,
+		Config:    h.cfg,
+		Catalog:   h.cat,
+		Health:    h.comps,
+		Cameras:   h.cams,
+		Scan: func(ctx context.Context, found func(discovery.Found)) {
+			discovery.Scan(ctx, discovery.Options{}, found)
+		},
+		Log: h.log,
+	}
+	if step, err := h.startLive(ctx, o, sealer, deps); err != nil {
+		return step, err
+	}
 
 	loopCtx, cancel := context.WithCancel(context.Background())
 	h.cancel, h.done = cancel, make(chan struct{})
@@ -191,19 +247,7 @@ func (h *hubd) start(ctx context.Context, debugListen string) (step string, err 
 			return "listen", err
 		}
 		h.srv = &http.Server{
-			Handler: rpc.New(rpc.Deps{
-				HubID:     h.hubID,
-				Protocol:  &commonv1.ProtocolInfo{Component: "hub", BuildVersion: buildVersion(), ApiLevel: 1, MinPeerApiLevel: 1},
-				StartedAt: h.started,
-				Config:    h.cfg,
-				Catalog:   h.cat,
-				Health:    h.comps,
-				Cameras:   h.cams,
-				Scan: func(ctx context.Context, found func(discovery.Found)) {
-					discovery.Scan(ctx, discovery.Options{}, found)
-				},
-				Log: h.log,
-			}),
+			Handler:           rpc.New(deps),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		go func() {
@@ -295,6 +339,16 @@ func nextBackup(now time.Time) time.Time {
 // stop closes what start opened, in reverse order. It is safe after a
 // failed start.
 func (h *hubd) stop() {
+	if h.lanCancel != nil {
+		h.lanCancel()
+		h.lanDone.Wait()
+	}
+	if h.sess != nil {
+		h.sess.Shutdown()
+	}
+	if h.live != nil {
+		h.live.Close()
+	}
 	if h.srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = h.srv.Shutdown(ctx)

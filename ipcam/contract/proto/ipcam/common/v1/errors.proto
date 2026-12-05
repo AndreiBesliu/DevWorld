@@ -42,3 +42,13 @@ enum ErrorReason {
   ERROR_REASON_CONFIG_CONFLICT = 4200;
   ERROR_REASON_ENTITLEMENT_LIMIT = 5000;
 }
+
+// Status is the outcome of a call carried outside Connect's own framing, as
+// on the WebRTC data channel (spec 7.6): the Connect code and, for an error,
+// its ErrorInfo. Like ErrorInfo, it holds no text for the user.
+message Status {
+  // Connect's numeric code: 0 is OK, 1 canceled, ... 16 unauthenticated.
+  uint32 code = 1 [(buf.validate.field).uint32.lte = 16];
+  // Set for every error (CTR-13).
+  ErrorInfo error_info = 2;
+}

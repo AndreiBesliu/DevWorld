@@ -9,6 +9,7 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1/hubv1connect"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/session"
 )
 
 // cameraService serves CameraService over cameras.Service. No response
@@ -17,12 +18,19 @@ type cameraService struct{ c *cameras.Service }
 
 var _ hubv1connect.CameraServiceHandler = cameraService{}
 
-// actor is the device of the requests: in F1-02 only the hub's loopback
-// listener reaches here; F1-03's sessions give each request its device.
-const actor = audit.LocalDevice
+// actor is the device of a request: the session's granted device, or the
+// hub itself for a call on the loopback listener.
+func actor(ctx context.Context) string {
+	if s, ok := session.FromContext(ctx); ok {
+		if g, ok := s.Grant(); ok {
+			return g.DeviceID
+		}
+	}
+	return audit.LocalDevice
+}
 
 func (s cameraService) AddCamera(ctx context.Context, req *connect.Request[hubv1.AddCameraRequest]) (*connect.Response[hubv1.AddCameraResponse], error) {
-	cam, rev, err := s.c.Add(ctx, actor, req.Msg)
+	cam, rev, err := s.c.Add(ctx, actor(ctx), req.Msg)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +44,7 @@ func (s cameraService) ProbeCamera(ctx context.Context, req *connect.Request[hub
 }
 
 func (s cameraService) ApplyStreamProfile(ctx context.Context, req *connect.Request[hubv1.ApplyStreamProfileRequest]) (*connect.Response[hubv1.ApplyStreamProfileResponse], error) {
-	info, rev, err := s.c.ApplyStreamProfile(ctx, actor, req.Msg.GetCameraId(), req.Msg.GetConsent(), req.Msg.GetExpectedConfigRevision())
+	info, rev, err := s.c.ApplyStreamProfile(ctx, actor(ctx), req.Msg.GetCameraId(), req.Msg.GetConsent(), req.Msg.GetExpectedConfigRevision())
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +68,7 @@ func (s cameraService) GetCamera(ctx context.Context, req *connect.Request[hubv1
 }
 
 func (s cameraService) UpdateCamera(ctx context.Context, req *connect.Request[hubv1.UpdateCameraRequest]) (*connect.Response[hubv1.UpdateCameraResponse], error) {
-	cam, rev, err := s.c.Update(ctx, actor, req.Msg)
+	cam, rev, err := s.c.Update(ctx, actor(ctx), req.Msg)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +76,7 @@ func (s cameraService) UpdateCamera(ctx context.Context, req *connect.Request[hu
 }
 
 func (s cameraService) RemoveCamera(ctx context.Context, req *connect.Request[hubv1.RemoveCameraRequest]) (*connect.Response[hubv1.RemoveCameraResponse], error) {
-	rev, err := s.c.Remove(ctx, actor, req.Msg.GetCameraId(), req.Msg.GetExpectedConfigRevision())
+	rev, err := s.c.Remove(ctx, actor(ctx), req.Msg.GetCameraId(), req.Msg.GetExpectedConfigRevision())
 	if err != nil {
 		return nil, err
 	}
