@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Stare:** propus, așteaptă aprobarea proprietarului. Al doilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-01.
+> **Stare:** aprobat de proprietar pe 2026-12-05 („Da, doar tu”: execuție nativă, apoi o revizie a întregii ramuri). Al doilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-01.
 
 **Pe scurt (pentru proprietar).** După acest plan, hub-ul știe să lucreze cu camere. Ce face:
 - le găsește singur în rețea;
