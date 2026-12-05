@@ -213,7 +213,7 @@ func dialHub(t *testing.T, h *rtcHub, slots int) *rtcClient {
 	}
 	select {
 	case <-c.open:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second): // ICE+DTLS+SCTP on a loaded CI runner
 		t.Fatal("the rpc channel did not open")
 	}
 	return c

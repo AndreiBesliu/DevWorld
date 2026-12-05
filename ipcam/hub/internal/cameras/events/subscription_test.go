@@ -237,8 +237,11 @@ func TestEvents_HealthyFalseAfterLoss(t *testing.T) {
 func TestEvents_LostAfter5MinWithoutSuccess(t *testing.T) {
 	sim, cam := newSim(t, onviftest.Config{})
 	opts := fastOptions()
+	// The hub counts from its last successful call, which may come just
+	// before SetSilent but never before subscribe starts: that is the
+	// lower bound's origin.
+	started := time.Now()
 	sub := subscribe(t, cam, opts)
-	lostAt := time.Now()
 	sim.SetSilent(true)
 	var kinds []string
 	for len(kinds) < 2 {
@@ -251,8 +254,8 @@ func TestEvents_LostAfter5MinWithoutSuccess(t *testing.T) {
 	if kinds[0] != SignalUnhealthy || kinds[1] != SignalLost {
 		t.Fatalf("signals = %v; want [%s %s]", kinds, SignalUnhealthy, SignalLost)
 	}
-	if after := time.Since(lostAt); after < opts.LostAfter {
-		t.Errorf("events_lost came %v after the loss; want after %v", after, opts.LostAfter)
+	if after := time.Since(started); after < opts.LostAfter {
+		t.Errorf("events_lost came %v after subscribe started; want after %v", after, opts.LostAfter)
 	}
 	if s, ok := nextSignal(t, sub, 2*opts.UnhealthyAfter); ok {
 		t.Errorf("a further signal %+v while the camera stays silent; want one events_lost", s)
