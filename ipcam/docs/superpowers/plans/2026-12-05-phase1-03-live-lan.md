@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Stare:** propus proprietarului pe 2026-12-05, în așteptarea aprobării. Al treilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-02.
+> **Stare:** aprobat de proprietar pe 2026-12-05 („Da, doar tu”: execuție nativă, apoi o revizie a întregii ramuri), cu abaterea de la T10 (devenită T48 în spec). Al treilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-02.
 
 **Pe scurt (pentru proprietar).** După acest plan, hub-ul trimite imagine live pe rețeaua de acasă. Ce face:
 - se conectează o singură dată la fiecare flux al fiecărei camere, oricâte ecrane privesc;
