@@ -3,6 +3,7 @@ package cameras
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
@@ -73,13 +74,30 @@ func (s *Service) PTZCaps(ctx context.Context, id string) (*hubv1.PtzCapabilitie
 }
 
 // Move starts a move of camera id at v, which the hub stops at timeout
-// (HUB-10); an axis no probe confirmed is refused unsent.
-func (s *Service) Move(ctx context.Context, id string, v onvif.Velocity, timeout time.Duration) error {
+// (HUB-10); an axis no probe confirmed is refused unsent. owner, when not
+// empty, is the live session that moves it: StopAll(owner) stops it.
+func (s *Service) Move(ctx context.Context, id, owner string, v onvif.Velocity, timeout time.Duration) error {
 	h, err := s.head(ctx, id, false)
 	if err != nil {
 		return err
 	}
-	return ptzErr(h.mover.Move(ctx, v, timeout))
+	return ptzErr(h.mover.MoveOwned(ctx, owner, v, timeout))
+}
+
+// StopAll stops at once every head whose armed move owner started, when
+// that session closes (X4, FLW-13).
+func (s *Service) StopAll(owner string) {
+	s.mu.Lock()
+	heads := make(map[string]*ptzHead, len(s.heads))
+	maps.Copy(heads, s.heads)
+	s.mu.Unlock()
+	for id, h := range heads {
+		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+		if err := h.mover.StopOwned(ctx, owner); err != nil {
+			s.d.Log.Warn("ptz stop of a closed session's move failed", "camera", id, "reason", onvif.Reason(err))
+		}
+		cancel()
+	}
 }
 
 // StopPTZ stops camera id's head.

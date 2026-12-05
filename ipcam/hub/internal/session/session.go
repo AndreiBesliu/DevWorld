@@ -335,8 +335,9 @@ func (s *Session) Slots() int {
 // a stream that fits no codec of the slot refuses the whole request. A
 // MAIN stream that does not fit falls back to the substream, with a
 // QualityChanged event. A slot whose camera and quality stay keeps its
-// binding and epoch. It returns each listed slot's epoch.
-func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) ([]*hubv1.SlotEpoch, error) {
+// binding and epoch. It returns each listed slot's epoch, and the cameras
+// that a slot started showing and no other slot showed before (live.view).
+func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) (epochs []*hubv1.SlotEpoch, started []string, err error) {
 	s.negMu.Lock()
 	slots := s.slots
 	s.negMu.Unlock()
@@ -349,7 +350,7 @@ func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) ([]*hubv1.Sl
 	for _, v := range req {
 		i := int(v.GetSlot())
 		if i >= len(slots) {
-			return nil, fmt.Errorf("%w: %d", ErrBadSlot, i)
+			return nil, nil, fmt.Errorf("%w: %d", ErrBadSlot, i)
 		}
 		p := plan{slot: i, b: binding{camera: v.GetCameraId(), quality: v.GetQuality()}}
 		if v.GetQuality() == hubv1.LiveQuality_LIVE_QUALITY_OFF {
@@ -359,16 +360,22 @@ func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) ([]*hubv1.Sl
 		}
 		b, reason, err := s.resolve(slots[i], v.GetCameraId(), v.GetQuality())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		p.b, p.fellBack = b, reason
 		plans = append(plans, p)
 	}
 	if s.isClosed() {
-		return nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 	s.viewMu.Lock()
 	defer s.viewMu.Unlock()
+	shown := map[string]bool{}
+	for _, v := range s.views {
+		if v.camera != "" {
+			shown[v.camera] = true
+		}
+	}
 	out := make([]*hubv1.SlotEpoch, 0, len(plans))
 	var changed []*hubv1.WatchLiveEventsResponse
 	for _, p := range plans {
@@ -383,7 +390,7 @@ func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) ([]*hubv1.Sl
 		select {
 		case slots[p.slot].reqs <- p.b:
 		case <-s.done:
-			return nil, ErrClosed
+			return nil, nil, ErrClosed
 		}
 		out = append(out, &hubv1.SlotEpoch{Slot: uint32(p.slot), BindingEpoch: cur.epoch}) //nolint:gosec // G115: slot < 64
 		if p.fellBack != "" {
@@ -394,7 +401,13 @@ func (s *Session) SetView(_ context.Context, req []*hubv1.SlotView) ([]*hubv1.Sl
 	for _, ev := range changed {
 		s.emit(ev)
 	}
-	return out, nil
+	for _, v := range s.views {
+		if v.camera != "" && !shown[v.camera] {
+			shown[v.camera] = true
+			started = append(started, v.camera)
+		}
+	}
+	return out, started, nil
 }
 
 // resolve finds the stream of a slot's view: a MAIN that fits no codec of

@@ -108,7 +108,7 @@ func TestSession_OnePeerConnection(t *testing.T) {
 		for slot := range 4 {
 			views = append(views, slotView(slot, camID(page*4+slot+1), sub))
 		}
-		epochs, err := s.SetView(t.Context(), views)
+		epochs, _, err := s.SetView(t.Context(), views)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestSession_OnePeerConnection(t *testing.T) {
 		t.Fatalf("%d transceivers", n)
 	}
 	// The same view again keeps the bindings and their epochs.
-	epochs, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(5), sub)})
+	epochs, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(5), sub)})
 	if err != nil || epochs[0].GetBindingEpoch() != 2 {
 		t.Fatalf("an unchanged view: %v, %v", epochs, err)
 	}
@@ -162,7 +162,7 @@ func TestSession_SlotContract(t *testing.T) {
 	for i := range 50 {
 		cam := 1 + i%2
 		start := time.Now()
-		epochs, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(cam), sub)})
+		epochs, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(cam), sub)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +242,7 @@ func TestSession_FirstFrameMain(t *testing.T) {
 		for i := range 20 {
 			cam := 1 + i%2
 			start := time.Now()
-			if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(cam), mainQ)}); err != nil {
+			if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(cam), mainQ)}); err != nil {
 				t.Fatal(err)
 			}
 			waits = append(waits, c.auOf(t, 0, cam).at.Sub(start))
@@ -262,7 +262,7 @@ func TestSession_AddedLatency(t *testing.T) {
 	m := newManager(t, g, "")
 	c := newClient(t, 1, chromeLike)
 	s := connect(t, m, c)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
 		t.Fatal(err)
 	}
 	c.auOf(t, 0, 1)
@@ -287,10 +287,10 @@ func TestSession_UnknownCamera(t *testing.T) {
 	m := newManager(t, g, "")
 	c := newClient(t, 2, chromeLike)
 	s := connect(t, m, c)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub), slotView(1, camID(9), sub)}); !errors.Is(err, ErrUnknownCamera) {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub), slotView(1, camID(9), sub)}); !errors.Is(err, ErrUnknownCamera) {
 		t.Fatalf("SetView: %v; want ErrUnknownCamera", err)
 	}
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(2, camID(1), sub)}); !errors.Is(err, ErrBadSlot) {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(2, camID(1), sub)}); !errors.Is(err, ErrBadSlot) {
 		t.Fatalf("slot 2 of 2: %v; want ErrBadSlot", err)
 	}
 	select {
@@ -298,7 +298,7 @@ func TestSession_UnknownCamera(t *testing.T) {
 		t.Fatalf("slot 0 received %v after a refused view", au)
 	case <-time.After(300 * time.Millisecond):
 	}
-	epochs, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)})
+	epochs, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)})
 	if err != nil || epochs[0].GetBindingEpoch() != 1 {
 		t.Fatalf("the refused view raised the epoch: %v, %v", epochs, err)
 	}
@@ -311,11 +311,11 @@ func TestSession_OffStopsSlot(t *testing.T) {
 	m := newManager(t, g, "")
 	c := newClient(t, 1, chromeLike)
 	s := connect(t, m, c)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
 		t.Fatal(err)
 	}
 	c.auOf(t, 0, 1)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, "", off)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, "", off)}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -345,7 +345,7 @@ func TestSession_H264ProfileMatch(t *testing.T) {
 	s := connect(t, m, c)
 	events, cancel := s.Watch()
 	defer cancel()
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
 		t.Fatal(err)
 	}
 	au := c.auOf(t, 0, 2)
@@ -382,7 +382,7 @@ func TestSession_H265OnlyWhenOffered(t *testing.T) {
 
 	with := newClient(t, 1, chromeLike)
 	s := connect(t, m, with)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
 		t.Fatal(err)
 	}
 	if au := with.auOf(t, 0, 1); au.mime != "video/H265" || !au.key {
@@ -394,7 +394,7 @@ func TestSession_H265OnlyWhenOffered(t *testing.T) {
 	s = connect(t, m, without)
 	events, cancel := s.Watch()
 	defer cancel()
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), mainQ)}); err != nil {
 		t.Fatal(err)
 	}
 	if au := without.auOf(t, 0, 2); au.mime != "video/H264" {
@@ -423,7 +423,7 @@ func TestSession_PLIResendsGOP(t *testing.T) {
 	m := newManager(t, g, "")
 	c := newClient(t, 1, chromeLike)
 	s := connect(t, m, c)
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(0, camID(1), sub)}); err != nil {
 		t.Fatal(err)
 	}
 	first := c.auOf(t, 0, 1)
@@ -501,7 +501,7 @@ func TestSession_Renegotiate(t *testing.T) {
 	if n := s.Slots(); n != 2 {
 		t.Fatalf("%d slots after renegotiation", n)
 	}
-	if _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(1, camID(2), sub)}); err != nil {
+	if _, _, err := s.SetView(t.Context(), []*hubv1.SlotView{slotView(1, camID(2), sub)}); err != nil {
 		t.Fatal(err)
 	}
 	c.auOf(t, 1, 2)

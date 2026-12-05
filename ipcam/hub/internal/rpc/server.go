@@ -1,6 +1,7 @@
 // Package rpc serves the hub's Connect services, ipcam.hub.v1's HubService,
-// AuditService, and F1-02's CameraService, DiscoveryService and PtzService
-// (§7.2). Every request is validated with protovalidate
+// AuditService, F1-02's CameraService, DiscoveryService and PtzService, and
+// F1-03's SessionService and LiveService, served on a session's data
+// channel (§7.2). Every request is validated with protovalidate
 // before its handler runs (CTR-08), and every error carries a Connect code
 // and an ErrorInfo with a reason and a correlation id (CTR-13). A body that
 // does not decode is refused by Connect itself with invalid_argument before
@@ -58,6 +59,7 @@ func New(deps Deps) http.Handler {
 	mux.Handle(hubv1connect.NewHubServiceHandler(newHubService(deps), opts...))
 	mux.Handle(hubv1connect.NewAuditServiceHandler(&auditService{db: deps.Catalog}, opts...))
 	mux.Handle(hubv1connect.NewSessionServiceHandler(sessionService{}, opts...))
+	mux.Handle(hubv1connect.NewLiveServiceHandler(liveService{db: deps.Catalog, now: deps.Now, log: deps.Log}, opts...))
 	if deps.Cameras != nil {
 		mux.Handle(hubv1connect.NewCameraServiceHandler(cameraService{c: deps.Cameras}, opts...))
 		mux.Handle(hubv1connect.NewPtzServiceHandler(ptzService{c: deps.Cameras}, opts...))

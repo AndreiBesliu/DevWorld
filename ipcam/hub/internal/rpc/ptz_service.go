@@ -10,6 +10,7 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1/hubv1connect"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/session"
 )
 
 // defaultMoveTimeout is a ContinuousMove's timeout when the request gives
@@ -36,7 +37,11 @@ func (s ptzService) ContinuousMove(ctx context.Context, req *connect.Request[hub
 	if req.Msg.GetTimeout() != nil {
 		timeout = req.Msg.GetTimeout().AsDuration()
 	}
-	if err := s.c.Move(ctx, req.Msg.GetCameraId(),
+	owner := ""
+	if ss, ok := session.FromContext(ctx); ok {
+		owner = ss.ID()
+	}
+	if err := s.c.Move(ctx, req.Msg.GetCameraId(), owner,
 		onvif.Velocity{Pan: float64(v.GetPan()), Tilt: float64(v.GetTilt()), Zoom: float64(v.GetZoom())}, timeout); err != nil {
 		return nil, err
 	}
