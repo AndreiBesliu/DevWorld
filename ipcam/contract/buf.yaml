@@ -1,0 +1,16 @@
+# The ipcam contract (spec 7.1-7.4, T01). Plugins are pinned locally
+# (tools/contract/go.mod, apps/packages/api devDependencies); no remote registry.
+version: v2
+modules:
+  - path: proto
+    lint:
+      use: [STANDARD]
+    breaking:
+      use: [FILE]
+  # Vendored buf/validate/validate.proto (protovalidate v1.2.2, Apache-2.0,
+  # see third_party/LICENSE-protovalidate). Not ours: not linted.
+  - path: third_party/proto
+    lint:
+      ignore: [third_party/proto/buf]
+    breaking:
+      ignore: [third_party/proto/buf]

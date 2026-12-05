@@ -1,0 +1,8 @@
+{
+  "settings": {
+    "displayName": "Acasă",
+    "language": "ro"
+  },
+  "expectedConfigRevision": "3",
+  "idempotencyKey": "0190f5a4-7b2c-7def-8abc-0123456789ab"
+}

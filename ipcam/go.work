@@ -1,8 +1,19 @@
 go 1.27.4
 
 use (
+	./contract/gen/go
 	./hub
 	./tools
 	./tools/spikes/recording
+	./tools/spikes/upload
 	./tools/spikes/video
 )
+
+// tools/go.mod's linters bring the 2022 google.golang.org/genproto, which
+// still holds googleapis/api; the hub's protovalidate (cel-go) needs the split
+// googleapis/api module. This genproto, from just after the split, no longer
+// holds that package, so the workspace builds one copy, and its old
+// cloud.google.com requirements move no module of the video spike (R04,
+// tools/scripts/check-video-build-list.sh). Module-mode builds (GOWORK=off)
+// need no replace: their graphs never meet.
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20230530153820-e85fd2cbaebc
