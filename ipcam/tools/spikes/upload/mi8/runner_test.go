@@ -92,11 +92,14 @@ func TestMI8_SnapshotFallbackOnArmv7(t *testing.T) {
 				ffmpeg, _ = installFakeFFmpeg(t, tc.ffmpeg)
 			}
 			s := startSim(t, testUser, testPass, args, "Hikvision/DS-2CD2043")
+			// Build the hub before the session begins: the session's 12 s
+			// count from its start, and a cold build can take longer.
+			bin := hubBin(t)
 			st := session(12 * time.Second)
 			st.Cameras = []CameraState{{Camera: "real-1", Brand: "Hikvision", Model: "DS-2CD2043"}}
 			var mu sync.Mutex
 			var last State
-			cfg := Mi8Config{Hub: Hub{Bin: hubBin(t)}, Cameras: []CameraRef{{ID: "real-1", XAddr: s.XAddrs[0], User: testUser, Pass: testPass}},
+			cfg := Mi8Config{Hub: Hub{Bin: bin}, Cameras: []CameraRef{{ID: "real-1", XAddr: s.XAddrs[0], User: testUser, Pass: testPass}},
 				State: st, FFmpeg: ffmpeg, Params: EpisodeParams{QuietGap: time.Second}, ProgressEvery: 200 * time.Millisecond,
 				FirstFrame: 2 * time.Second, Resubscribe: time.Second,
 				Progress: func(s State) error { mu.Lock(); last = s; mu.Unlock(); return nil }}
@@ -143,9 +146,10 @@ func TestMI8_SnapshotFallbackOnArmv7(t *testing.T) {
 // camera runs.
 func TestMI8_SubscribeFailedReportedSeparately(t *testing.T) {
 	s := startSim(t, testUser, testPass, nil, "Hikvision/A", "Dahua/B")
+	bin := hubBin(t) // built before the session's clock starts
 	st := session(6 * time.Second)
 	st.Cameras = []CameraState{{Camera: "real-1", Brand: "Hikvision", Model: "A"}, {Camera: "real-2", Brand: "Dahua", Model: "B"}}
-	cfg := Mi8Config{Hub: Hub{Bin: hubBin(t)}, State: st, ProgressEvery: 200 * time.Millisecond, Resubscribe: time.Second,
+	cfg := Mi8Config{Hub: Hub{Bin: bin}, State: st, ProgressEvery: 200 * time.Millisecond, Resubscribe: time.Second,
 		Cameras: []CameraRef{{ID: "real-1", XAddr: s.XAddrs[0], User: testUser, Pass: testPass},
 			{ID: "real-2", XAddr: s.XAddrs[1], User: testUser, Pass: "wrong-password"}}}
 	env, err := Run(t.Context(), cfg)
@@ -300,10 +304,11 @@ func TestMI8_UnreachableAtStartIsAskedAgain(t *testing.T) {
 	s := startSim(t, testUser, testPass, []string{"-snapshot", snap.URL + "/snap.jpg"}, "Hikvision/A")
 	g := startConnGate(t, s.Hosts[0])
 	xaddr := strings.Replace(s.XAddrs[0], s.Hosts[0], g.ln.Addr().String(), 1)
+	bin := hubBin(t) // built before the session's clock starts
 	st := session(8 * time.Second)
 	st.Cameras = []CameraState{{Camera: "real-1", Brand: "Hikvision", Model: "A"}}
 	var failedSeen atomic.Bool
-	cfg := Mi8Config{Hub: Hub{Bin: hubBin(t)}, State: st, ProgressEvery: 100 * time.Millisecond, Resubscribe: 500 * time.Millisecond,
+	cfg := Mi8Config{Hub: Hub{Bin: bin}, State: st, ProgressEvery: 100 * time.Millisecond, Resubscribe: 500 * time.Millisecond,
 		Cameras: []CameraRef{{ID: "real-1", XAddr: xaddr, User: testUser, Pass: testPass}},
 		Progress: func(s State) error {
 			if s.Cameras[0].SubscribeFailed {
