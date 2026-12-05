@@ -26,9 +26,11 @@ import (
 	"github.com/pion/logging"
 	"github.com/pion/webrtc/v4"
 
+	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/pairing"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rtcbridge"
 )
 
@@ -54,6 +56,12 @@ const connectTimeout = 30 * time.Second
 type Options struct {
 	Live     live.Gateway
 	Identity *crypto.Identity
+	HubID    string
+	// Protocol is the hub's ProtocolInfo, which Hello returns and checks
+	// the client's against.
+	Protocol *commonv1.ProtocolInfo
+	// Trust finds a trusted device by its key (pairing.Trusted).
+	Trust func(ctx context.Context, dkSPKI []byte) (pairing.Device, bool, error)
 	// Handler serves the calls of the "rpc" data channels: rpc.New's.
 	Handler http.Handler
 	// Authorize, when set, checks each call before its handler (Hello

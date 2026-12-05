@@ -57,6 +57,7 @@ func New(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(hubv1connect.NewHubServiceHandler(newHubService(deps), opts...))
 	mux.Handle(hubv1connect.NewAuditServiceHandler(&auditService{db: deps.Catalog}, opts...))
+	mux.Handle(hubv1connect.NewSessionServiceHandler(sessionService{}, opts...))
 	if deps.Cameras != nil {
 		mux.Handle(hubv1connect.NewCameraServiceHandler(cameraService{c: deps.Cameras}, opts...))
 		mux.Handle(hubv1connect.NewPtzServiceHandler(ptzService{c: deps.Cameras}, opts...))

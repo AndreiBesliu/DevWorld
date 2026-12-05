@@ -83,7 +83,7 @@ type Session struct {
 	rpc      *webrtc.DataChannel
 	bridge   *rtcbridge.Bridge
 	closed   bool
-	values   map[any]any
+	grant    *Grant
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -100,22 +100,15 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 // Context is the parent of every call's context; it ends with the session.
 func (s *Session) Context() context.Context { return s.ctx }
 
-// SetValue stores a value of the session for other packages (Hello's
-// grant); Value reads it.
-func (s *Session) SetValue(k, v any) {
+// Grant is what Hello admitted the session's device to, and false before
+// Hello.
+func (s *Session) Grant() (Grant, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.values == nil {
-		s.values = map[any]any{}
+	if s.grant == nil {
+		return Grant{}, false
 	}
-	s.values[k] = v
-}
-
-// Value is a value SetValue stored, or nil.
-func (s *Session) Value(k any) any {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.values[k]
+	return *s.grant, true
 }
 
 func newSession(m *Manager, id string, pc *webrtc.PeerConnection) *Session {

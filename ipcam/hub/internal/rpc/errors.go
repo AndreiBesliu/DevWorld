@@ -142,6 +142,9 @@ func mapError(ctx context.Context, log *slog.Logger, procedure string, err error
 	case isCameraError(err):
 		code, info := cameraError(err)
 		out, id = newErrorInfo(*code, info, err)
+	case isSessionError(err):
+		code, info := sessionError(err)
+		out, id = newErrorInfo(*code, info, err)
 	default:
 		out, id = newError(connect.CodeInternal, commonv1.ErrorReason_ERROR_REASON_UNSPECIFIED, errors.New("internal error"))
 		level = slog.LevelError
