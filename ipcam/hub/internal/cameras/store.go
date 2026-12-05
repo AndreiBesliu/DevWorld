@@ -89,7 +89,7 @@ func (s stream) info(profile string) *hubv1.StreamInfo {
 
 // clampU32 is v within uint32.
 func clampU32(v int) uint32 {
-	return uint32(min(max(v, 0), math.MaxUint32)) //nolint:gosec // G115: clamped
+	return uint32(min(max(int64(v), 0), math.MaxUint32)) //nolint:gosec // G115: clamped
 }
 
 // scanner is a *sql.Row or *sql.Rows.

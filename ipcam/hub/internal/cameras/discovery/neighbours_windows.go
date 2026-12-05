@@ -28,7 +28,7 @@ func readNeighbours() (map[netip.Addr]string, error) {
 	size := uint32(16 << 10)
 	for {
 		buf := make([]byte, size)
-		r, _, _ := getIPNetTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0)
+		r, _, _ := getIPNetTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0) //nolint:gosec // G103: GetIpNetTable takes the buffer and its size by pointer
 		switch {
 		case r == 0:
 			return parseIPNetTable(buf), nil
