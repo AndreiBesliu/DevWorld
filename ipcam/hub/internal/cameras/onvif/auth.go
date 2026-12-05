@@ -110,7 +110,11 @@ func (c *client) call(ctx context.Context, endpoint, action, header, body string
 			c.mu.Unlock()
 			return res.err
 		}
-		if c.refusal(res.header) {
+		paused := c.refusal(res.header)
+		if c.opts.OnRefusal != nil && c.opts.OnRefusal() {
+			return ErrAuth
+		}
+		if paused {
 			return ErrAuth
 		}
 	}

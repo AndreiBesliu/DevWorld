@@ -2,6 +2,7 @@ package cameras
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/streamprobe"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/config"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
@@ -291,24 +293,127 @@ func TestService_ClockSkewRaisesAlert(t *testing.T) {
 
 func TestService_LockoutAfterThreeFailures(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, onviftest.Config{})
-	for i := range 3 {
-		if _, _, err := e.add(t, "wrong"); !errors.Is(err, ErrAuth) {
-			t.Fatalf("Add %d with a wrong password: %v; want ErrAuth", i, err)
-		}
+	e := newEnv(t, onviftest.Config{Basic: true})
+	// Each Add tries several login methods: the camera sees 3 refused
+	// logins in all, whatever the count of Adds, also at once.
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			if _, _, err := e.add(t, "wrong"); !errors.Is(err, ErrAuth) {
+				t.Errorf("Add with a wrong password: %v; want ErrAuth", err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := e.sim.Refused(); n != maxLoginFailures {
+		t.Fatalf("the camera refused %d logins; want %d", n, maxLoginFailures)
 	}
 	before := len(e.sim.Requests())
 	_, _, err := e.add(t, sentinelPass)
 	var locked *LockedError
 	if !errors.As(err, &locked) || locked.RetryAfter <= 0 || locked.RetryAfter > time.Minute {
-		t.Fatalf("Add after 3 failures: %v; want a LockedError", err)
+		t.Fatalf("Add after 3 refusals: %v; want a LockedError", err)
 	}
 	if n := len(e.sim.Requests()); n != before {
 		t.Fatalf("the camera got %d requests during the lockout; want 0", n-before)
 	}
+	// The same host however spelt shares the lockout.
+	if hostKey("onvif", "CAM.lan.", 80) != hostKey("onvif", "cam.lan", 80) {
+		t.Fatal("a host's spellings get lockouts of their own")
+	}
 	e.clock.advance(61 * time.Second)
 	if _, _, err := e.add(t, sentinelPass); err != nil {
 		t.Fatalf("Add after the lockout: %v", err)
+	}
+}
+
+// TestService_RTSPQueryCredentialsSealed: a URL that carries its login in
+// the query keeps it sealed, not in rtsp_path nor in a response, and the
+// stream is still asked with it.
+func TestService_RTSPQueryCredentialsSealed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, onviftest.Config{})
+	var asked string
+	e.svc.d.Analyze = func(_ context.Context, rawURL, _, _ string, _ time.Duration) (streamprobe.Report, error) {
+		asked = rawURL
+		return streamprobe.Report{Codec: streamprobe.CodecH264, Width: 640, Height: 360, FPS: 12, GOPFrames: 12, Keyframes: 2, Frames: 24}, nil
+	}
+	cam, _, err := e.svc.Add(t.Context(), audit.LocalDevice, &hubv1.AddCameraRequest{
+		Target: &hubv1.AddCameraRequest_RtspUrl{RtspUrl: "rtsp://192.0.2.9:88/videoMain?usr=admin&pwd=" + sentinelPass + "&ch=1"}, Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := url.Parse(asked); u.Query().Get("pwd") != sentinelPass || u.Query().Get("ch") != "1" {
+		t.Fatalf("the stream was asked without its query login")
+	}
+	if bytes.Contains(e.stored(t), []byte(sentinelPass)) || bytes.Contains([]byte(cam.String()), []byte(sentinelPass)) ||
+		cam.GetStreams()[0].GetRtspPath() != "/videoMain?ch=1" || !cam.GetHasCredentials() {
+		t.Fatalf("the query login leaked or was lost: %v", cam.GetStreams())
+	}
+}
+
+// TestService_RemoveTellsHealth: a removed camera's health is withdrawn.
+func TestService_RemoveTellsHealth(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, onviftest.Config{ClockSkew: 2 * time.Minute})
+	var mu sync.Mutex
+	states := map[string]*hubv1.CameraHealth{}
+	e.svc.d.OnHealth = func(id string, h *hubv1.CameraHealth) {
+		mu.Lock()
+		defer mu.Unlock()
+		if h == nil {
+			delete(states, id)
+			return
+		}
+		states[id] = h
+	}
+	cam, rev := e.mustAdd(t)
+	if _, err := e.probe(t, cam.GetId(), false); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	n := len(states)
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("health known of %d cameras; want 1", n)
+	}
+	if _, err := e.svc.Remove(t.Context(), audit.LocalDevice, cam.GetId(), rev); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(states) != 0 {
+		t.Fatalf("a removed camera keeps its health: %v", states)
+	}
+}
+
+// TestService_StreamURIRebasedOnCameraHost: a stream URI that names another
+// host is asked on the camera's own host, with its port.
+func TestService_StreamURIRebasedOnCameraHost(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, onviftest.Config{StreamURIs: map[string]string{"main": "rtsp://10.9.9.9:8554/main", "sub": "rtsp://10.9.9.9:8554/sub"}})
+	var mu sync.Mutex
+	var hosts []string
+	e.svc.d.Analyze = func(_ context.Context, rawURL, _, _ string, _ time.Duration) (streamprobe.Report, error) {
+		u, _ := url.Parse(rawURL)
+		mu.Lock()
+		hosts = append(hosts, u.Host)
+		mu.Unlock()
+		return streamprobe.Report{}, streamprobe.ErrNoMedia
+	}
+	cam, _ := e.mustAdd(t)
+	if _, err := e.probe(t, cam.GetId(), false); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hosts) == 0 {
+		t.Fatal("no stream was asked")
+	}
+	for _, h := range hosts {
+		if h != "127.0.0.1:8554" {
+			t.Fatalf("a stream was asked at %s; want the camera's host with the URI's port", h)
+		}
 	}
 }
 

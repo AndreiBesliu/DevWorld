@@ -1,7 +1,11 @@
 package cameras
 
 import (
+	"bytes"
 	"errors"
+	"io"
+	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,5 +140,53 @@ func TestMover_UnconfirmedAxisRefused(t *testing.T) {
 	}
 	if calls := s.PTZCalls(); len(calls) != 0 {
 		t.Errorf("the camera saw %+v", calls)
+	}
+}
+
+// lostReply forwards each request, but loses the reply of the second
+// ContinuousMove: the camera moves, the hub hears an error.
+type lostReply struct {
+	mu    sync.Mutex
+	moves int
+}
+
+func (l *lostReply) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil || !bytes.Contains(body, []byte("ContinuousMove")) {
+		return resp, err
+	}
+	l.mu.Lock()
+	l.moves++
+	lose := l.moves == 2
+	l.mu.Unlock()
+	if lose {
+		_ = resp.Body.Close()
+		return nil, errors.New("connection reset")
+	}
+	return resp, nil
+}
+
+// TestMover_FailedMoveStillStops (HUB-10): a Move whose reply is lost
+// disarmed the previous Stop; the hub stops the head at once instead.
+func TestMover_FailedMoveStillStops(t *testing.T) {
+	s := onviftest.New(onviftest.Config{User: "admin", Pass: "SENT" + "INEL-pass", PTZ: &onviftest.PTZ{Pan: true}})
+	t.Cleanup(s.Close)
+	c := onvif.NewClient(onvif.CameraRef{ID: "cam-1", XAddr: s.XAddr(), User: "admin", Pass: "SENT" + "INEL-pass"},
+		onvif.Options{HTTP: &http.Client{Transport: &lostReply{}}})
+	m := NewMover(c, onviftest.MainProfile, Axes{Pan: true}, nil)
+	if err := m.Move(t.Context(), onvif.Velocity{Pan: 0.5}, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Move(t.Context(), onvif.Velocity{Pan: 0.6}, 10*time.Second); err == nil {
+		t.Fatal("the second Move's lost reply gave no error")
+	}
+	calls := s.PTZCalls()
+	if len(calls) != 3 || calls[2].Op != "Stop" {
+		t.Fatalf("calls %+v; want the two moves, then Stop", calls)
 	}
 }

@@ -325,11 +325,16 @@ func newCameraHealth(comps *health.Components) *cameraHealth {
 	return &cameraHealth{comps: comps, state: map[string]hubv1.CameraHealthState{}}
 }
 
-// set records a camera's health and sets the component.
+// set records a camera's health (nil for a removed camera) and sets the
+// component.
 func (c *cameraHealth) set(id string, h *hubv1.CameraHealth) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state[id] = h.GetState()
+	if h == nil {
+		delete(c.state, id) // the camera was removed
+	} else {
+		c.state[id] = h.GetState()
+	}
 	bad := 0
 	for _, st := range c.state {
 		if st != hubv1.CameraHealthState_CAMERA_HEALTH_STATE_OK {

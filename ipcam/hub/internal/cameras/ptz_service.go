@@ -15,35 +15,40 @@ type ptzHead struct {
 	mover   *Mover
 	client  *onvif.Client
 	profile string
+	presets bool // a probe confirmed an axis and the node has presets
 }
 
 // head is camera id's PTZ head: ErrPTZNotSupported when no probe confirmed
-// an axis.
-func (s *Service) head(ctx context.Context, id string) (*ptzHead, error) {
+// an axis, or with presets when the head has none.
+func (s *Service) head(ctx context.Context, id string, presets bool) (*ptzHead, error) {
 	s.mu.Lock()
-	h := s.heads[id]
+	h, gen := s.heads[id], s.headGen[id]
 	s.mu.Unlock()
-	if h != nil {
-		return h, nil
+	if h == nil {
+		c, cr, err := s.load(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		conf := Axes{Pan: c.Caps.GetPtz().GetPan(), Tilt: c.Caps.GetPtz().GetTilt(), Zoom: c.Caps.GetPtz().GetZoom()}
+		token := c.Streams[profileMain].Token
+		if c.Source != sourceONVIF || !conf.any() || token == "" {
+			return nil, ErrPTZNotSupported
+		}
+		cl := s.client(c, cr)
+		h = &ptzHead{mover: NewMover(cl, token, conf, s.d.Log), client: cl, profile: token, presets: c.Caps.GetPtz().GetPresets()}
+		s.mu.Lock()
+		switch cur := s.heads[id]; {
+		case cur != nil:
+			h = cur
+		case s.headGen[id] == gen:
+			// No probe or change since the load: the head is current.
+			s.heads[id] = h
+		}
+		s.mu.Unlock()
 	}
-	c, cr, err := s.load(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	conf := Axes{Pan: c.Caps.GetPtz().GetPan(), Tilt: c.Caps.GetPtz().GetTilt(), Zoom: c.Caps.GetPtz().GetZoom()}
-	token := c.Streams[profileMain].Token
-	if c.Source != sourceONVIF || !conf.any() || token == "" {
+	if presets && !h.presets {
 		return nil, ErrPTZNotSupported
 	}
-	cl := s.client(c, cr)
-	h = &ptzHead{mover: NewMover(cl, token, conf, s.d.Log), client: cl, profile: token}
-	s.mu.Lock()
-	if cur := s.heads[id]; cur != nil {
-		h = cur
-	} else {
-		s.heads[id] = h
-	}
-	s.mu.Unlock()
 	return h, nil
 }
 
@@ -51,6 +56,7 @@ func (s *Service) head(ctx context.Context, id string) (*ptzHead, error) {
 func (s *Service) forgetHead(id string) {
 	s.mu.Lock()
 	delete(s.heads, id)
+	s.headGen[id]++
 	s.mu.Unlock()
 }
 
@@ -69,7 +75,7 @@ func (s *Service) PTZCaps(ctx context.Context, id string) (*hubv1.PtzCapabilitie
 // Move starts a move of camera id at v, which the hub stops at timeout
 // (HUB-10); an axis no probe confirmed is refused unsent.
 func (s *Service) Move(ctx context.Context, id string, v onvif.Velocity, timeout time.Duration) error {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, false)
 	if err != nil {
 		return err
 	}
@@ -78,7 +84,7 @@ func (s *Service) Move(ctx context.Context, id string, v onvif.Velocity, timeout
 
 // StopPTZ stops camera id's head.
 func (s *Service) StopPTZ(ctx context.Context, id string) error {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, false)
 	if err != nil {
 		return err
 	}
@@ -87,7 +93,7 @@ func (s *Service) StopPTZ(ctx context.Context, id string) error {
 
 // Presets are camera id's presets.
 func (s *Service) Presets(ctx context.Context, id string) ([]onvif.Preset, error) {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +103,7 @@ func (s *Service) Presets(ctx context.Context, id string) ([]onvif.Preset, error
 
 // GotoPreset moves camera id to preset token.
 func (s *Service) GotoPreset(ctx context.Context, id, token string) error {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, true)
 	if err != nil {
 		return err
 	}
@@ -107,7 +113,7 @@ func (s *Service) GotoPreset(ctx context.Context, id, token string) error {
 // SetPreset saves camera id's position as preset name, and returns its
 // token.
 func (s *Service) SetPreset(ctx context.Context, id, name string) (string, error) {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, true)
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +123,7 @@ func (s *Service) SetPreset(ctx context.Context, id, name string) (string, error
 
 // RemovePreset deletes camera id's preset token.
 func (s *Service) RemovePreset(ctx context.Context, id, token string) error {
-	h, err := s.head(ctx, id)
+	h, err := s.head(ctx, id, true)
 	if err != nil {
 		return err
 	}

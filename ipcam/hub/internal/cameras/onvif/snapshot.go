@@ -55,6 +55,9 @@ func (c *Client) Snapshot(ctx context.Context, profile string) ([]byte, error) {
 	}
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		if c.c.opts.OnRefusal != nil {
+			c.c.opts.OnRefusal()
+		}
 		return nil, ErrAuth
 	case status/100 != 2:
 		return nil, fmt.Errorf("%w: HTTP %d", ErrUnreachable, status)

@@ -18,6 +18,11 @@ type Options struct {
 	CallTimeout time.Duration
 	// AuthPause is the pause after 3 refused logins (60 s, §8.2).
 	AuthPause time.Duration
+	// OnRefusal, when set, is told of each login the camera refused, and
+	// stops the call (ErrAuth) when it returns true: the camera service
+	// counts the refusals of one camera across its clients, so that the
+	// camera's account is never locked by the hub.
+	OnRefusal func() (stop bool)
 }
 
 // withDefaults is o with its zero fields set to their defaults.

@@ -217,6 +217,14 @@ func saveObserved(ctx context.Context, tx *sql.Tx, c camera) error {
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return ErrNotFound
 	}
+	for _, p := range []string{profileMain, profileSub} {
+		if _, ok := c.Streams[p]; ok {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM camera_streams WHERE camera_id = ? AND profile = ?", c.ID, p); err != nil {
+			return fmt.Errorf("cameras: delete a stream: %w", err)
+		}
+	}
 	return putStreams(ctx, tx, c.ID, c.Streams)
 }
 
@@ -275,13 +283,16 @@ func readSecret(ctx context.Context, tx *sql.Tx, id string) ([]byte, error) {
 type creds struct {
 	User string `json:"u"`
 	Pass string `json:"p"`
+	// Query is the RTSP URL's credential query keys, encoded, for a camera
+	// that takes its login there.
+	Query string `json:"q,omitempty"`
 }
 
 // String hides the password.
 func (c creds) String() string { return "creds([redacted])" }
 
 // empty reports whether c holds no login.
-func (c creds) empty() bool { return c.User == "" && c.Pass == "" }
+func (c creds) empty() bool { return c.User == "" && c.Pass == "" && c.Query == "" }
 
 // marshal is c as the plaintext that Seal seals; it never goes elsewhere.
 func (c creds) marshal() ([]byte, error) { return json.Marshal(c) } //nolint:gosec // G117: sealed at once (seal)

@@ -215,7 +215,9 @@ func TestCameraService_ErrorsCarryReasons(t *testing.T) {
 	t.Parallel()
 	f := newCamFixture(t, nil, nil)
 	_, target := startCamera(t, onviftest.Config{PTZ: &onviftest.PTZ{Pan: true}})
-	for i := range 3 {
+	// Each Add tries two methods: the second Add's first refusal is the
+	// camera's third, which starts the lockout.
+	for i := range 2 {
 		_, err := f.add(t, target, "wrong")
 		if code, info := reasonOf(t, err); code != connect.CodeUnauthenticated ||
 			info.GetReason() != commonv1.ErrorReason_ERROR_REASON_CAMERA_AUTH_FAILED {

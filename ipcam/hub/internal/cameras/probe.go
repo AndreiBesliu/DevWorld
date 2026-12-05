@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,7 +119,7 @@ func (p *prober) failure(err error, topic Topic) (reason, guide string) {
 // auth logs in: the camera's device information, under its lockout.
 func (p *prober) auth(ctx context.Context) error {
 	var info onvif.DeviceInfo
-	err := p.s.lock.login("cam:"+p.c.ID, func() error {
+	err := p.s.lock.login(keyOf(p.c), func() error {
 		var err error
 		info, err = p.cl.DeviceInfo(ctx)
 		return err
@@ -185,7 +187,10 @@ func (p *prober) clock(ctx context.Context) error {
 	return p.step(hubv1.ProbeCheck_PROBE_CHECK_CLOCK, hubv1.ProbeState_PROBE_STATE_OK, "", "", params)
 }
 
-// analyze is the report of profile token's stream.
+// analyze is the report of profile token's stream. The URI's host is
+// replaced by the camera's, as the snapshot's is (onvif.Client.Rebase): a
+// camera behind NAT or with a new IP names an address the hub cannot
+// reach, and the login must go to no host the owner did not type.
 func (p *prober) analyze(ctx context.Context, token string) (streamprobe.Report, error) {
 	uri, err := p.cl.StreamURI(ctx, token)
 	if err != nil {
@@ -195,15 +200,33 @@ func (p *prober) analyze(ctx context.Context, token string) (streamprobe.Report,
 	if !ok {
 		return streamprobe.Report{}, fmt.Errorf("%w: %w", ErrUnreachable, streamprobe.ErrBadURL)
 	}
-	user, pass := p.cr.User, p.cr.Pass
-	if p.cr.empty() {
-		user, pass = inURI.User, inURI.Pass
+	cleanURL = rebaseRTSP(cleanURL, p.c.Host)
+	cr := p.cr
+	if cr.User == "" && cr.Pass == "" {
+		cr.User, cr.Pass = inURI.User, inURI.Pass
 	}
-	rep, err := p.s.d.Analyze(ctx, cleanURL, user, pass, p.s.d.AnalyzeFor)
+	if cr.Query == "" {
+		cr.Query = inURI.Query
+	}
+	rep, err := p.s.analyze(ctx, keyOf(p.c), cleanURL, cr, p.s.d.AnalyzeFor)
 	if errors.Is(err, streamprobe.ErrNoMedia) || errors.Is(err, streamprobe.ErrNoVideo) {
 		return rep, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	return rep, classify(err)
+}
+
+// rebaseRTSP is rawURL on host, with its own port (554 when it has none).
+func rebaseRTSP(rawURL, host string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	port := u.Port()
+	if port == "" {
+		port = "554"
+	}
+	u.Host = net.JoinHostPort(host, port)
+	return u.String()
 }
 
 // problems is the problems as a step's reason (the first, lower case) and
@@ -238,6 +261,9 @@ func (p *prober) streams(ctx context.Context) error {
 	}
 	for i, pr := range profiles[:min(len(profiles), 2)] {
 		p.token[[]string{profileMain, profileSub}[i]] = pr.Token
+	}
+	if _, ok := p.token[profileSub]; !ok {
+		delete(p.c.Streams, profileSub) // the camera has no substream now
 	}
 	if _, err := p.cl.SnapshotURI(ctx, p.token[profileMain]); err == nil {
 		p.c.Caps.Snapshot = true
@@ -341,11 +367,11 @@ func (p *prober) ptz(ctx context.Context, allowMotion bool) error {
 		return p.step(hubv1.ProbeCheck_PROBE_CHECK_PTZ, hubv1.ProbeState_PROBE_STATE_FAILED, reasonUnreachable, "", nil)
 	}
 	conf := caps.Confirmed
-	p.s.forgetHead(p.c.ID)
 	p.c.Caps.Ptz = &hubv1.PtzCapabilities{Pan: conf.Pan, Tilt: conf.Tilt, Zoom: conf.Zoom, Presets: conf.any() && caps.MaxPresets > 0}
 	if err := p.save(ctx); err != nil {
 		return err
 	}
+	p.s.forgetHead(p.c.ID) // after the save: a head loaded since has the new caps
 	params := map[string]string{"announced": axesParams(caps.Announced), "confirmed": axesParams(conf)}
 	switch {
 	case !caps.Announced.any():
@@ -381,9 +407,9 @@ func (p *prober) security(_ context.Context) error {
 // the ONVIF checks are skipped.
 func (p *prober) rtspOnly(ctx context.Context) error {
 	var rep streamprobe.Report
-	err := p.s.lock.login("cam:"+p.c.ID, func() error {
+	err := p.s.lock.login(keyOf(p.c), func() error {
 		var err error
-		rep, err = p.s.d.Analyze(ctx, p.c.RTSPURL, p.cr.User, p.cr.Pass, p.s.d.AnalyzeFor)
+		rep, err = p.s.analyze(ctx, keyOf(p.c), p.c.RTSPURL, p.cr, p.s.d.AnalyzeFor)
 		return err
 	})
 	noStream := errors.Is(err, streamprobe.ErrNoMedia) || errors.Is(err, streamprobe.ErrNoVideo)
@@ -512,7 +538,7 @@ func (s *Service) ApplyStreamProfile(ctx context.Context, actor, id string, cons
 	}
 	p := &prober{s: s, c: c, cr: cr, cl: s.client(c, cr), token: map[string]string{}}
 	var sub onvif.Profile
-	if err := s.lock.login("cam:"+id, func() error {
+	if err := s.lock.login(keyOf(c), func() error {
 		profiles, err := p.cl.Profiles(ctx)
 		if err != nil {
 			return err

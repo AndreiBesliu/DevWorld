@@ -49,7 +49,8 @@ type Deps struct {
 	AnalyzeFor time.Duration
 	// Analyze analyses a stream; streamprobe.Analyze by default.
 	Analyze func(ctx context.Context, rawURL, user, pass string, d time.Duration) (streamprobe.Report, error)
-	// OnHealth, when set, is told each camera's new health.
+	// OnHealth, when set, is told each camera's new health, and nil when
+	// the camera is removed.
 	OnHealth func(cameraID string, h *hubv1.CameraHealth)
 }
 
@@ -60,10 +61,11 @@ type Service struct {
 	d    Deps
 	lock *lockout
 
-	mu     sync.Mutex
-	health map[string]*hubv1.CameraHealth
-	busy   map[string]*sync.Mutex
-	heads  map[string]*ptzHead
+	mu      sync.Mutex
+	health  map[string]*hubv1.CameraHealth
+	busy    map[string]*sync.Mutex
+	heads   map[string]*ptzHead
+	headGen map[string]uint64 // bumped by forgetHead
 }
 
 // New is a Service of d.
@@ -84,7 +86,7 @@ func New(d Deps) *Service {
 		d.Analyze = streamprobe.Analyze
 	}
 	return &Service{d: d, lock: newLockout(d.Now), health: map[string]*hubv1.CameraHealth{}, busy: map[string]*sync.Mutex{},
-		heads: map[string]*ptzHead{}}
+		heads: map[string]*ptzHead{}, headGen: map[string]uint64{}}
 }
 
 // hold serialises the long calls (probe, profile, update, snapshot) of one
@@ -112,13 +114,56 @@ func xaddr(host string, port int) string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/onvif/device_service"
 }
 
-// client is an ONVIF client of c with cr.
+// client is an ONVIF client of c with cr, whose refused logins count
+// toward c's lockout.
 func (s *Service) client(c camera, cr creds) *onvif.Client {
-	return onvif.NewClient(onvif.CameraRef{ID: c.ID, XAddr: xaddr(c.Host, c.OnvifPort), User: cr.User, Pass: cr.Pass}, s.d.ONVIF)
+	opts := s.d.ONVIF
+	key := keyOf(c)
+	opts.OnRefusal = func() bool { return s.lock.refused(key) }
+	return onvif.NewClient(onvif.CameraRef{ID: c.ID, XAddr: xaddr(c.Host, c.OnvifPort), User: cr.User, Pass: cr.Pass}, opts)
 }
 
-// splitRTSP is raw, an rtsp:// URL, without its user info, and that user
-// info. It refuses another scheme, a URL without a host, and a fragment.
+// hostKey is the lockout key of a host and port: one per camera, however
+// the owner spells its name.
+func hostKey(scheme, host string, port int) string {
+	return scheme + ":" + net.JoinHostPort(strings.ToLower(strings.TrimSuffix(host, ".")), strconv.Itoa(port))
+}
+
+// keyOf is camera c's lockout key: its ONVIF host and port, or its RTSP
+// URL's.
+func keyOf(c camera) string {
+	if c.Source == sourceONVIF {
+		return hostKey("onvif", c.Host, c.OnvifPort)
+	}
+	u, err := url.Parse(c.RTSPURL)
+	if err != nil {
+		return hostKey("rtsp", c.Host, 554)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	if port == 0 {
+		port = 554
+	}
+	return hostKey("rtsp", u.Hostname(), port)
+}
+
+// analyze analyses rawURL's stream for d with cr; a refused login counts
+// toward key's lockout.
+func (s *Service) analyze(ctx context.Context, key, rawURL string, cr creds, d time.Duration) (streamprobe.Report, error) {
+	rep, err := s.d.Analyze(ctx, withQuery(rawURL, cr.Query), cr.User, cr.Pass, d)
+	if errors.Is(err, streamprobe.ErrAuth) {
+		s.lock.refused(key)
+	}
+	return rep, err
+}
+
+// credentialKeys are the query keys by which some cameras (Foscam, some
+// Uniview) take their login in the RTSP URL.
+var credentialKeys = map[string]bool{"user": true, "username": true, "usr": true, "pass": true, "password": true, "pwd": true,
+	"passwd": true}
+
+// splitRTSP is raw, an rtsp:// URL, without its user info and without the
+// query's credential keys, and those credentials. It refuses another
+// scheme, a URL without a host, and a fragment.
 func splitRTSP(raw string) (clean string, cr creds, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "rtsp" && u.Scheme != "rtsps") || u.Hostname() == "" || u.Fragment != "" || u.Opaque != "" {
@@ -129,7 +174,41 @@ func splitRTSP(raw string) (clean string, cr creds, ok bool) {
 		cr.Pass, _ = u.User.Password()
 		u.User = nil
 	}
+	if u.RawQuery != "" {
+		q, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return "", creds{}, false
+		}
+		secret := url.Values{}
+		for k, v := range q {
+			if credentialKeys[strings.ToLower(k)] {
+				secret[k] = v
+				delete(q, k)
+			}
+		}
+		if len(secret) > 0 {
+			cr.Query = secret.Encode()
+			u.RawQuery = q.Encode()
+		}
+	}
 	return u.String(), cr, true
+}
+
+// withQuery is rawURL with the credential query q added back.
+func withQuery(rawURL, q string) string {
+	if q == "" {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	if u.RawQuery == "" {
+		u.RawQuery = q
+	} else {
+		u.RawQuery += "&" + q
+	}
+	return u.String()
 }
 
 // rtspPath is the path and query of an rtsp URL without user info.
@@ -164,7 +243,7 @@ func (s *Service) Add(ctx context.Context, actor string, req *hubv1.AddCameraReq
 		c.Host, c.OnvifPort, c.Source = host, port, sourceONVIF
 		cl := s.client(c, cr)
 		var info onvif.DeviceInfo
-		if err := s.lock.login("host:"+net.JoinHostPort(host, strconv.Itoa(port)), func() error {
+		if err := s.lock.login(keyOf(c), func() error {
 			var err error
 			info, err = cl.DeviceInfo(ctx)
 			return err
@@ -184,15 +263,16 @@ func (s *Service) Add(ctx context.Context, actor string, req *hubv1.AddCameraReq
 		if !ok {
 			return nil, 0, invalid("rtsp_url: url")
 		}
-		if !inURL.empty() {
-			cr = inURL
+		if inURL.User != "" || inURL.Pass != "" {
+			cr.User, cr.Pass = inURL.User, inURL.Pass
 		}
+		cr.Query = inURL.Query
 		u, _ := url.Parse(cleanURL)
 		c.Host, c.Source, c.RTSPURL = u.Hostname(), sourceRTSPURL, cleanURL
 		var rep streamprobe.Report
-		if err := s.lock.login("rtsp:"+u.Host, func() error {
+		if err := s.lock.login(keyOf(c), func() error {
 			var err error
-			rep, err = s.d.Analyze(ctx, cleanURL, cr.User, cr.Pass, addAnalyzeFor)
+			rep, err = s.analyze(ctx, keyOf(c), cleanURL, cr, addAnalyzeFor)
 			if errors.Is(err, streamprobe.ErrNoMedia) || errors.Is(err, streamprobe.ErrNoVideo) {
 				return nil // the login worked; the probe reports the stream
 			}
@@ -302,14 +382,15 @@ func (s *Service) Update(ctx context.Context, actor string, req *hubv1.UpdateCam
 	}
 	id := req.GetCameraId()
 	defer s.hold(id)()
-	c, _, err := s.load(ctx, id)
+	c, old, err := s.load(ctx, id)
 	if err != nil {
 		return nil, 0, err
 	}
 	var sealed []byte
 	if req.Username != nil {
-		cr := creds{User: req.GetUsername(), Pass: req.GetPassword()}
-		if err := s.lock.login("cam:"+id, func() error { return s.tryLogin(ctx, c, cr) }); err != nil {
+		// A URL's credential query stays: the owner changes the account.
+		cr := creds{User: req.GetUsername(), Pass: req.GetPassword(), Query: old.Query}
+		if err := s.lock.login(keyOf(c), func() error { return s.tryLogin(ctx, c, cr) }); err != nil {
 			return nil, 0, err
 		}
 		if !cr.empty() {
@@ -361,7 +442,7 @@ func (s *Service) tryLogin(ctx context.Context, c camera, cr creds) error {
 		_, err := s.client(c, cr).DeviceInfo(ctx)
 		return err
 	}
-	_, err := s.d.Analyze(ctx, c.RTSPURL, cr.User, cr.Pass, addAnalyzeFor)
+	_, err := s.analyze(ctx, keyOf(c), c.RTSPURL, cr, addAnalyzeFor)
 	if errors.Is(err, streamprobe.ErrNoMedia) || errors.Is(err, streamprobe.ErrNoVideo) {
 		return nil
 	}
@@ -393,7 +474,12 @@ func (s *Service) Remove(ctx context.Context, actor, id string, expected uint64)
 	delete(s.health, id)
 	s.mu.Unlock()
 	s.forgetHead(id)
-	s.lock.ok("cam:" + id)
+	s.mu.Lock()
+	delete(s.busy, id)
+	s.mu.Unlock()
+	if s.d.OnHealth != nil {
+		s.d.OnHealth(id, nil)
+	}
 	return rev, nil
 }
 
@@ -410,7 +496,7 @@ func (s *Service) Snapshot(ctx context.Context, id string) ([]byte, error) {
 	cl := s.client(c, cr)
 	token := c.Streams[profileMain].Token
 	var jpeg []byte
-	err = s.lock.login("cam:"+id, func() error {
+	err = s.lock.login(keyOf(c), func() error {
 		if token == "" {
 			profiles, err := cl.Profiles(ctx)
 			if err != nil {

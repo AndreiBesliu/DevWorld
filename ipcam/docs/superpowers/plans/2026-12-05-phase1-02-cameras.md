@@ -409,6 +409,10 @@ FLW-06 (all lab cameras found in ≤ 30 s on a real /24) needs the lab of F1-08.
 - **Interceptorul de erori validează și cererile de tip stream** (`ProbeCamera`, `StartScan`). Înainte, doar cele unare erau validate și primeau `ErrorInfo`.
 - **Componenta de sănătate `cameras`** apare în `GetHubInfo`. E `DEGRADED` cât timp o cameră nu e OK, de exemplu cu ceasul decalat.
 - **Simulatorul are `SetAccount`**, ca testul santinelă să poată schimba parola camerei la mijlocul testului.
+- **`ApplyStreamProfile` schimbă camera înainte de tranzacția reviziei.** Camera nu poate intra în tranzacția catalogului. Revizia e verificată înainte de orice cerere către cameră. Dacă totuși o altă schimbare trece în cele câteva secunde ale reanalizei, sau reanaliza eșuează, camera rămâne cu profilul nou, iar următoarea probă îl înregistrează.
+- **Blocarea numără fiecare login refuzat de cameră**, nu fiecare operație: un login ONVIF încearcă mai multe metode. Login-urile aceleiași camere trec pe rând, iar cheia e host-ul normalizat (litere mici, fără punctul final) și portul. Astfel camera vede cel mult 3 refuzuri la 60 s.
+- **Credențialele din query-ul URL-ului RTSP** (`usr`, `pwd` și altele, la Foscam sau unele Uniview) sunt sigilate cu restul login-ului. Nu apar în `rtsp_path` și nici în răspunsuri.
+- **URI-ul fluxului primit prin ONVIF e mutat pe host-ul camerei**, cu portul lui, la fel ca URI-ul imaginii. Login-ul nu pleacă spre un host pe care proprietarul nu l-a scris.
 
 ## Ce nu intră aici
 

@@ -171,6 +171,13 @@ func (m *Mover) Move(ctx context.Context, v onvif.Velocity, timeout time.Duratio
 	defer m.mu.Unlock()
 	m.disarm()
 	if err := m.c.ContinuousMove(ctx, m.profile, v, timeout); err != nil {
+		// The camera may have taken the move and lost the reply, and the
+		// previous move's Stop is disarmed: stop the head now (HUB-10).
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+		if serr := m.c.Stop(sctx, m.profile); serr != nil {
+			m.log.LogAttrs(sctx, slog.LevelWarn, "ptz stop after a failed move failed", slog.String("error", serr.Error()))
+		}
+		cancel()
 		return err
 	}
 	gen := m.gen

@@ -70,9 +70,3 @@ func classify(err error) error {
 	}
 	return fmt.Errorf("%w: %w", ErrUnreachable, err)
 }
-
-// isAuth reports whether err is a refused login (not a paused one).
-func isAuth(err error) bool {
-	var locked *LockedError
-	return errors.Is(err, ErrAuth) && !errors.As(err, &locked)
-}
