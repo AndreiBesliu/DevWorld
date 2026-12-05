@@ -29,9 +29,43 @@ var (
 	ErrHelloRepeated = errors.New("session: Hello was already called")
 )
 
-// helloFailClose is how long a session that failed Hello lives on, so that
-// the refusal reaches the client before the connection closes.
+// helloFailClose is how long a session that failed Hello lives on at
+// least, so that the refusal reaches the client before the connection
+// closes.
 const helloFailClose = 250 * time.Millisecond
+
+// flushWait bounds how long closeSoon waits for the rpc channel to drain.
+const flushWait = 2 * time.Second
+
+// closeSoon closes the session once the refusal it just sent has left: after
+// helloFailClose, and once the rpc channel's buffer is empty (at most
+// flushWait), with a short margin for SCTP to put it on the wire. A Close
+// at once could drop it with the connection.
+func (s *Session) closeSoon() {
+	t := time.NewTimer(helloFailClose)
+	defer t.Stop()
+	select {
+	case <-s.done:
+		return
+	case <-t.C:
+	}
+	s.mu.Lock()
+	dc := s.rpc
+	s.mu.Unlock()
+	deadline := time.Now().Add(flushWait)
+	for dc != nil && dc.BufferedAmount() > 0 && time.Now().Before(deadline) {
+		select {
+		case <-s.done:
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	select {
+	case <-s.done:
+	case <-time.After(100 * time.Millisecond):
+	}
+	s.Close()
+}
 
 // Grant is what a session's device may do.
 type Grant struct {
@@ -55,10 +89,7 @@ func (s *Session) Hello(ctx context.Context, req *hubv1.HelloRequest) (*hubv1.He
 	res, err := s.hello(ctx, req)
 	if err != nil {
 		s.log.Warn("Hello refused; closing the session", "reason", helloReason(err))
-		go func() {
-			time.Sleep(helloFailClose)
-			s.Close()
-		}()
+		go s.closeSoon()
 		return nil, err
 	}
 	return res, nil

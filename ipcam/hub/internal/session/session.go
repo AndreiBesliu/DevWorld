@@ -246,7 +246,9 @@ func (s *Session) onDataChannel(dc *webrtc.DataChannel) {
 			}
 			return s.m.o.Authorize(ctx, s, procedure)
 		},
-		OnFatal: func(error) { s.Close() },
+		// The bridge sent the refusal's close frame (a call before
+		// Hello): let it leave before the connection closes.
+		OnFatal: func(error) { s.closeSoon() },
 		Log:     s.log,
 	})
 	s.bridge = b
