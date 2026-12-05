@@ -6,8 +6,15 @@
 // outside hub/cmd/ (§3.5).
 //
 //	onvifsim -user <u> -pass <p> -cam <brand>/<model> [-cam …] [-stream <rtsp URL>] [-snapshot <URL>]
+//	         [-ptz pan,tilt,zoom,fakezoom] [-rtsp] [-bframes] [-max-rtsp <n>] [-discovery] [-locked]
 //
-// At start it prints one line, the cameras' device service addresses:
+// -ptz gives each camera a PTZ head with those axes, -rtsp an RTSP server
+// with a stream per profile (with B frames by -bframes, and at most
+// -max-rtsp sessions), -discovery a WS-Discovery responder, and -locked
+// encoders that refuse every change.
+//
+// At start it prints one line, the cameras' device service addresses (and
+// their WS-Discovery responders' with -discovery):
 //
 //	{"type":"ready","cameras":[{"xaddr":"http://127.0.0.1:…/onvif/device_service","hostPort":"127.0.0.1:…"}]}
 //
@@ -58,6 +65,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	pass := flags.String("pass", "", "the cameras' ONVIF password")
 	stream := flags.String("stream", "", "the stream URI of every profile")
 	snapshot := flags.String("snapshot", "", "the snapshot URI")
+	ptz := flags.String("ptz", "", "a PTZ head with these axes: pan, tilt, zoom, fakezoom")
+	rtsp := flags.Bool("rtsp", false, "an RTSP server with a stream per profile")
+	bFrames := flags.Bool("bframes", false, "B frames in the RTSP streams")
+	maxRTSP := flags.Int("max-rtsp", 0, "the RTSP sessions a camera serves at once (0: no limit)")
+	discovery := flags.Bool("discovery", false, "a WS-Discovery responder")
+	locked := flags.Bool("locked", false, "encoders that refuse every change")
 	var cams camFlags
 	flags.Var(&cams, "cam", "a camera, <brand>/<model>; repeat for each")
 	if err := flags.Parse(args); err != nil || len(cams) == 0 || flags.NArg() != 0 {
@@ -70,22 +83,35 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			s.Close()
 		}
 	}()
+	head, err := parsePTZ(*ptz)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "onvifsim:", err)
+		return 2
+	}
 	type ready struct {
-		XAddr    string `json:"xaddr"`
-		HostPort string `json:"hostPort"`
+		XAddr     string `json:"xaddr"`
+		HostPort  string `json:"hostPort"`
+		Discovery string `json:"discovery,omitempty"`
 	}
 	var out []ready
 	for _, c := range cams {
 		brand, model, _ := strings.Cut(c, "/")
-		s := onviftest.New(onviftest.Config{User: *user, Pass: *pass, Brand: brand, Model: model, Serial: "SIM-SERIAL-" + strconv.Itoa(len(sims)+1),
-			StreamURIs: map[string]string{"main": *stream, "sub": *stream}, SnapshotURI: *snapshot})
+		cfg := onviftest.Config{User: *user, Pass: *pass, Brand: brand, Model: model, Serial: "SIM-SERIAL-" + strconv.Itoa(len(sims)+1),
+			SnapshotURI: *snapshot, PTZ: head, Discovery: *discovery, ProfileLocked: *locked}
+		if *stream != "" || !*rtsp {
+			cfg.StreamURIs = map[string]string{"main": *stream, "sub": *stream}
+		}
+		if *rtsp {
+			cfg.RTSP = &onviftest.RTSP{BFrames: *bFrames, MaxSessions: *maxRTSP}
+		}
+		s := onviftest.New(cfg)
 		sims = append(sims, s)
 		u, err := url.Parse(s.XAddr())
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, "onvifsim:", err)
 			return 1
 		}
-		out = append(out, ready{XAddr: s.XAddr(), HostPort: u.Host})
+		out = append(out, ready{XAddr: s.XAddr(), HostPort: u.Host, Discovery: s.DiscoveryAddr()})
 	}
 	var mu sync.Mutex
 	say := func(v any) {
@@ -112,6 +138,29 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case <-sig:
 	}
 	return 0
+}
+
+// parsePTZ is the head of -ptz's axes; nil for "".
+func parsePTZ(v string) (*onviftest.PTZ, error) {
+	if v == "" {
+		return nil, nil
+	}
+	var p onviftest.PTZ
+	for axis := range strings.SplitSeq(v, ",") {
+		switch strings.TrimSpace(axis) {
+		case "pan":
+			p.Pan = true
+		case "tilt":
+			p.Tilt = true
+		case "zoom":
+			p.Zoom = true
+		case "fakezoom":
+			p.FakeZoom = true
+		default:
+			return nil, fmt.Errorf("-ptz: unknown axis %q", axis)
+		}
+	}
+	return &p, nil
 }
 
 // command runs one line of stdin.

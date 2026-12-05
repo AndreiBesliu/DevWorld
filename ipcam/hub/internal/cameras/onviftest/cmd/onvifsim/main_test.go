@@ -62,3 +62,35 @@ func TestOnvifsim_ReadyCommandsAndCounts(t *testing.T) {
 		t.Errorf("no camera: exit %d, want 2", code)
 	}
 }
+
+// TestOnvifsim_NewModes: -discovery puts the responder's address on the
+// ready line, and -ptz refuses an unknown axis.
+func TestOnvifsim_NewModes(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- run([]string{"-user", "u", "-pass", "p", "-cam", "Acme/P", "-ptz", "pan,tilt,fakezoom", "-rtsp", "-bframes",
+			"-max-rtsp", "2", "-discovery", "-locked"}, inR, outW, io.Discard)
+	}()
+	lines := bufio.NewScanner(outR)
+	if !lines.Scan() {
+		t.Fatal("no ready line")
+	}
+	var ready struct {
+		Cameras []struct {
+			Discovery string `json:"discovery"`
+		} `json:"cameras"`
+	}
+	if err := json.Unmarshal(lines.Bytes(), &ready); err != nil || len(ready.Cameras) != 1 ||
+		!strings.HasPrefix(ready.Cameras[0].Discovery, "127.0.0.1:") {
+		t.Errorf("ready = %s, %v", lines.Bytes(), err)
+	}
+	_ = inW.Close()
+	if code := <-done; code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	if code := run([]string{"-cam", "A/B", "-ptz", "roll"}, strings.NewReader(""), io.Discard, io.Discard); code != 2 {
+		t.Errorf("-ptz roll: exit %d, want 2", code)
+	}
+}

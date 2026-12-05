@@ -20,6 +20,7 @@ import (
 	"hash"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -87,6 +88,11 @@ type Config struct {
 	// ProfileLocked refuses every SetVideoEncoderConfiguration with
 	// ActionNotSupported.
 	ProfileLocked bool
+	// RTSP starts an RTSP server with a stream per profile (rtsp.go);
+	// GetStreamUri then gives its URLs, unless StreamURIs names them.
+	RTSP *RTSP
+	// Discovery starts a WS-Discovery responder (discovery.go).
+	Discovery bool
 }
 
 // Request is a request the camera received: its operation, the login method
@@ -130,6 +136,10 @@ type Sim struct {
 	encoders    map[string]Encoder
 	encoderSets int
 	ptz         ptzState
+	rtsp        *rtspServer
+	discovery   *net.UDPConn
+	probes      int
+	endpoint    string // the WS-Discovery endpoint's UUID
 }
 
 // pullSub is a subscription: its term's end on the camera's clock, the
@@ -151,6 +161,17 @@ func New(cfg Config) *Sim {
 	for p, def := range defaultEncoders {
 		s.encoders[p] = cfg.Encoders[p].withDefaults(def)
 	}
+	s.endpoint = uuidLike()
+	if cfg.RTSP != nil {
+		if err := s.startRTSP(); err != nil {
+			panic("onviftest: RTSP server: " + err.Error())
+		}
+	}
+	if cfg.Discovery {
+		if err := s.startDiscovery(); err != nil {
+			panic("onviftest: WS-Discovery responder: " + err.Error())
+		}
+	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -163,6 +184,12 @@ func (s *Sim) Close() {
 	s.closeOnce.Do(func() {
 		close(s.done)
 		s.srv.Close()
+		if s.rtsp != nil {
+			s.rtsp.close()
+		}
+		if s.discovery != nil {
+			_ = s.discovery.Close()
+		}
 	})
 }
 
@@ -461,7 +488,7 @@ func (s *Sim) dispatch(w http.ResponseWriter, r *http.Request, op string, body [
 	case "SetVideoEncoderConfiguration":
 		s.setEncoder(w, body)
 	case "GetStreamUri":
-		reply(w, `<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>`+esc(s.cfg.StreamURIs[roleOf(body)])+
+		reply(w, `<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>`+esc(s.streamURI(body))+
 			`</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`)
 	case "GetSnapshotUri":
 		reply(w, `<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>`+esc(s.cfg.SnapshotURI)+
@@ -487,6 +514,19 @@ func (s *Sim) ptzCapability(base string) string {
 		return ""
 	}
 	return `<tt:PTZ><tt:XAddr>` + base + ptzPath + `</tt:XAddr></tt:PTZ>`
+}
+
+// streamURI is GetStreamUri's URI of the request's profile: StreamURIs'
+// URI of its role, else the RTSP server's stream.
+func (s *Sim) streamURI(body []byte) string {
+	if uri, ok := s.cfg.StreamURIs[roleOf(body)]; ok || s.rtsp == nil {
+		return uri
+	}
+	var req struct {
+		Token string `xml:"ProfileToken"`
+	}
+	_ = xml.Unmarshal(body, &req)
+	return s.RTSPURL(req.Token)
 }
 
 // roleOf is the profile role, "main" or "sub", of a media request's token.
