@@ -142,8 +142,8 @@ func (r *rtspServer) OnConnClose(ctx *gortsplib.ServerHandlerOnConnCloseCtx) {
 // authorized checks the request's credentials when the camera has an
 // account.
 func (r *rtspServer) authorized(conn *gortsplib.ServerConn, req *base.Request) bool {
-	cfg := r.sim.cfg
-	return cfg.User == "" || conn.VerifyCredentials(req, cfg.User, cfg.Pass)
+	user, pass := r.sim.account()
+	return user == "" || conn.VerifyCredentials(req, user, pass)
 }
 
 // OnDescribe gives the connection a stream of the path's profile.

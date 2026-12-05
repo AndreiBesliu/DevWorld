@@ -341,6 +341,7 @@ func (p *prober) ptz(ctx context.Context, allowMotion bool) error {
 		return p.step(hubv1.ProbeCheck_PROBE_CHECK_PTZ, hubv1.ProbeState_PROBE_STATE_FAILED, reasonUnreachable, "", nil)
 	}
 	conf := caps.Confirmed
+	p.s.forgetHead(p.c.ID)
 	p.c.Caps.Ptz = &hubv1.PtzCapabilities{Pan: conf.Pan, Tilt: conf.Tilt, Zoom: conf.Zoom, Presets: conf.any() && caps.MaxPresets > 0}
 	if err := p.save(ctx); err != nil {
 		return err

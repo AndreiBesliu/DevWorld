@@ -63,6 +63,7 @@ type Service struct {
 	mu     sync.Mutex
 	health map[string]*hubv1.CameraHealth
 	busy   map[string]*sync.Mutex
+	heads  map[string]*ptzHead
 }
 
 // New is a Service of d.
@@ -82,7 +83,8 @@ func New(d Deps) *Service {
 	if d.Analyze == nil {
 		d.Analyze = streamprobe.Analyze
 	}
-	return &Service{d: d, lock: newLockout(d.Now), health: map[string]*hubv1.CameraHealth{}, busy: map[string]*sync.Mutex{}}
+	return &Service{d: d, lock: newLockout(d.Now), health: map[string]*hubv1.CameraHealth{}, busy: map[string]*sync.Mutex{},
+		heads: map[string]*ptzHead{}}
 }
 
 // hold serialises the long calls (probe, profile, update, snapshot) of one
@@ -349,6 +351,7 @@ func (s *Service) Update(ctx context.Context, actor string, req *hubv1.UpdateCam
 	if err != nil {
 		return nil, 0, err
 	}
+	s.forgetHead(id)
 	return s.toProto(c), rev, nil
 }
 
@@ -389,6 +392,7 @@ func (s *Service) Remove(ctx context.Context, actor, id string, expected uint64)
 	s.mu.Lock()
 	delete(s.health, id)
 	s.mu.Unlock()
+	s.forgetHead(id)
 	s.lock.ok("cam:" + id)
 	return rev, nil
 }

@@ -113,7 +113,7 @@ func TestServe_StartsAndStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Msg.GetHubId() == "" || info.Msg.GetProtocol().GetApiLevel() != 1 || len(info.Msg.GetComponents()) != 3 {
+	if info.Msg.GetHubId() == "" || info.Msg.GetProtocol().GetApiLevel() != 1 || len(info.Msg.GetComponents()) != 4 { // catalog, audit, config, cameras
 		t.Fatalf("GetHubInfo = %v", info.Msg)
 	}
 	for _, c := range info.Msg.GetComponents() {

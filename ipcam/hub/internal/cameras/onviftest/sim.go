@@ -294,6 +294,21 @@ func (s *Sim) Requests() []Request {
 	return slices.Clone(s.requests)
 }
 
+// account is the camera's ONVIF (and RTSP) user and password now.
+func (s *Sim) account() (user, pass string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.User, s.cfg.Pass
+}
+
+// SetAccount changes the camera's account, as its owner would on its web
+// page.
+func (s *Sim) SetAccount(user, pass string) {
+	s.mu.Lock()
+	s.cfg.User, s.cfg.Pass = user, pass
+	s.mu.Unlock()
+}
+
 // Refused is how many requests with a login the camera refused.
 func (s *Sim) Refused() int {
 	n := 0
@@ -473,7 +488,8 @@ func (s *Sim) authenticate(r *http.Request, env *envelopeIn) (string, bool) {
 		return AuthHTTPDigest, !s.cfg.WSSEOnly && s.checkDigest(r, strings.TrimPrefix(authz, "Digest "))
 	case strings.HasPrefix(authz, "Basic "):
 		user, pass, _ := r.BasicAuth()
-		return AuthBasic, s.cfg.Basic && user == s.cfg.User && pass == s.cfg.Pass
+		u, pw := s.account()
+		return AuthBasic, s.cfg.Basic && user == u && pass == pw
 	case env.Token.Username != "":
 		if !strings.HasSuffix(env.Token.Password.Type, "#PasswordDigest") {
 			return AuthWSSEText, false
@@ -487,7 +503,8 @@ func (s *Sim) authenticate(r *http.Request, env *envelopeIn) (string, bool) {
 // is within createdSlack of the camera's clock.
 func (s *Sim) checkWSSE(env *envelopeIn) bool {
 	t := env.Token
-	if t.Username != s.cfg.User {
+	user, pass := s.account()
+	if t.Username != user {
 		return false
 	}
 	created, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(t.Created))
@@ -501,7 +518,7 @@ func (s *Sim) checkWSSE(env *envelopeIn) bool {
 	h := sha1.New() //nolint:gosec // G401: see the import
 	h.Write(nonce)
 	h.Write([]byte(strings.TrimSpace(t.Created)))
-	h.Write([]byte(s.cfg.Pass))
+	h.Write([]byte(pass))
 	return base64.StdEncoding.EncodeToString(h.Sum(nil)) == strings.TrimSpace(t.Password.Value)
 }
 
@@ -522,7 +539,8 @@ func (s *Sim) checkDigest(r *http.Request, params string) bool {
 	s.mu.Lock()
 	known := s.nonces[p["nonce"]]
 	s.mu.Unlock()
-	if !known || p["username"] != s.cfg.User || p["uri"] != r.URL.RequestURI() {
+	user, pass := s.account()
+	if !known || p["username"] != user || p["uri"] != r.URL.RequestURI() {
 		return false
 	}
 	var newHash func() hash.Hash
@@ -539,7 +557,7 @@ func (s *Sim) checkDigest(r *http.Request, params string) bool {
 		h.Write([]byte(strings.Join(parts, ":")))
 		return hex.EncodeToString(h.Sum(nil))
 	}
-	ha1 := hx(s.cfg.User, p["realm"], s.cfg.Pass)
+	ha1 := hx(user, p["realm"], pass)
 	ha2 := hx(r.Method, p["uri"])
 	want := hx(ha1, p["nonce"], ha2)
 	if p["qop"] == "auth" {

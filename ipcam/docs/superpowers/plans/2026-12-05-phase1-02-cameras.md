@@ -388,6 +388,28 @@ FLW-06 (all lab cameras found in ≤ 30 s on a real /24) needs the lab of F1-08.
 - [ ] **Step 4:** Run `go test -race ./hub/internal/... ./hub/cmd/ipcam-hub/ -run 'Serve|Sentinel'`, then the fuzz test for 30 s. Push, and read `ipcam-hub.yml`, `ipcam-spike-upload.yml` and `ipcam-spike-recording.yml` on Linux and Windows. Expected: PASS.
 - [ ] **Step 5:** Commit: `ipcam: serve the camera, discovery and PTZ services`.
 
+## Abateri de la plan, în timpul execuției
+
+- **`CameraRef` păstrează `XAddr`**, nu `Host`/`Port`: clientul ONVIF mutat din c2 lucrează deja cu adresa serviciului `device`. Serviciul camerelor o compune din host și port.
+- **Descoperirea are seam-urile `Prefixes` și `Targets`**, nu `Interfaces`, și nu are `ports.go`: lista D1 stă în `scan.go`. Pe Windows, tabela de vecini se citește cu `GetIpNetTable`, nu `GetIpNetTable2`.
+- **Fluxurile H.264/H.265 sintetice ale simulatorului** au felii de umplutură, nu imagine reală. Analiza citește doar SPS-ul, tipul feliilor și timpii, deci ajunge.
+- **Verdictul substream-ului are și `GOP_TOO_SHORT`**: un GOP mult sub o secundă costă bitrate degeaba.
+- **Proba PTZ folosește doar `GetNodes`**, nu și `GetConfigurations`: nodul spune deja axele și limita de preseturi.
+- **Limita de 1 MiB pentru răspunsuri** se aplică acum și abonării la evenimente, fiindcă au același client.
+- **RTSP-ul simulatorului e al lui**, nu `rtsptest`: are nevoie de autentificare, de limita de sesiuni și de fluxuri construite din encoderul profilului.
+- **Pasul 8 s-a făcut înaintea pasului 7**: proba folosește avertismentele și ghidurile, deci au intrat primele. Fiecare are commit-ul lui.
+- **`camera_streams` are și coloana `smart_codec`**, ca un GOP variabil să se vadă și după o repornire.
+- **Diff-ul reviziei unei camere e mesajul `Camera` al contractului**, nu un mesaj nou `CameraChange`. `Camera` nu are câmp de parolă, deci nu poate ține una.
+- **Pasul de evenimente al probei verifică doar serviciul de evenimente și PullPoint**, fără o abonare reală. F1-04 se abonează de-adevăratelea.
+- **Erori noi în clientul ONVIF:**
+  - `ErrNotOnvif`: serverul web răspunde, dar nu cu SOAP. E camera cu ONVIF oprit, iar aplicația primește `CAMERA_ONVIF_DISABLED`.
+  - `Snapshot`, cu login HTTP digest sau basic. Simulatorul servește și el o imagine JPEG.
+- **Ceasul camerei** se măsoară la mijlocul drumului dus-întors al lui `GetSystemDateAndTime`. Offset-ul se salvează în `time_offset_ms`; fiecare client nou îl măsoară din nou înainte de primul login WS-UsernameToken.
+- **Blocarea după 3 login-uri greșite** ține 60 s și se numără în serviciu, pe cameră (sau pe host, înainte să existe camera). Clientul ONVIF își are pauza lui, separat.
+- **Interceptorul de erori validează și cererile de tip stream** (`ProbeCamera`, `StartScan`). Înainte, doar cele unare erau validate și primeau `ErrorInfo`.
+- **Componenta de sănătate `cameras`** apare în `GetHubInfo`. E `DEGRADED` cât timp o cameră nu e OK, de exemplu cu ceasul decalat.
+- **Simulatorul are `SetAccount`**, ca testul santinelă să poată schimba parola camerei la mijlocul testului.
+
 ## Ce nu intră aici
 
 - **Pentru alte planuri:**

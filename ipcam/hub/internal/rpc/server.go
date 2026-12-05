@@ -1,5 +1,6 @@
-// Package rpc serves the hub's Connect services, ipcam.hub.v1's HubService
-// and AuditService (§7.2). Every request is validated with protovalidate
+// Package rpc serves the hub's Connect services, ipcam.hub.v1's HubService,
+// AuditService, and F1-02's CameraService, DiscoveryService and PtzService
+// (§7.2). Every request is validated with protovalidate
 // before its handler runs (CTR-08), and every error carries a Connect code
 // and an ErrorInfo with a reason and a correlation id (CTR-13). A body that
 // does not decode is refused by Connect itself with invalid_argument before
@@ -17,6 +18,7 @@ import (
 
 	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	"github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1/hubv1connect"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/config"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
@@ -30,8 +32,12 @@ type Deps struct {
 	Config    *config.Store
 	Catalog   *catalog.DB
 	Health    *health.Components
-	Now       func() time.Time
-	Log       *slog.Logger // nil discards
+	// Cameras serves CameraService and PtzService, Scan DiscoveryService;
+	// a nil one leaves its services out.
+	Cameras *cameras.Service
+	Scan    ScanFunc
+	Now     func() time.Time
+	Log     *slog.Logger // nil discards
 }
 
 // New returns the handler that serves both services under their Connect
@@ -44,13 +50,20 @@ func New(deps Deps) http.Handler {
 		deps.Log = slog.New(slog.DiscardHandler)
 	}
 	opts := []connect.HandlerOption{
-		connect.WithInterceptors(errorInterceptor(deps.Log)),
+		connect.WithInterceptors(errorInterceptor{log: deps.Log}),
 		recoverPanic(deps.Log),
 		connect.WithReadMaxBytes(maxRequestBytes),
 	}
 	mux := http.NewServeMux()
 	mux.Handle(hubv1connect.NewHubServiceHandler(newHubService(deps), opts...))
 	mux.Handle(hubv1connect.NewAuditServiceHandler(&auditService{db: deps.Catalog}, opts...))
+	if deps.Cameras != nil {
+		mux.Handle(hubv1connect.NewCameraServiceHandler(cameraService{c: deps.Cameras}, opts...))
+		mux.Handle(hubv1connect.NewPtzServiceHandler(ptzService{c: deps.Cameras}, opts...))
+	}
+	if deps.Scan != nil {
+		mux.Handle(hubv1connect.NewDiscoveryServiceHandler(discoveryService{scan: deps.Scan}, opts...))
+	}
 	return limitBody(mux, connect.NewErrorWriter(opts...), deps.Log)
 }
 

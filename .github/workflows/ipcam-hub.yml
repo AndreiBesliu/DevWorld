@@ -54,7 +54,7 @@ jobs:
       # The Phase 1 packages; cmd/ipcam-hub is tested for serve only (its other tests
       # belong to the spike workflows).
       PKGS: >-
-        ./hub/internal/audit/... ./hub/internal/catalog/... ./hub/internal/config/...
+        ./hub/internal/audit/... ./hub/internal/cameras/... ./hub/internal/catalog/... ./hub/internal/config/...
         ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/logging/...
         ./hub/internal/rpc/... ./contract/gen/go/...
     steps:
@@ -91,15 +91,17 @@ jobs:
           [[ "${RUNNER_OS}" == Linux ]] && race=(-race)
           {
             go test -count=1 "${race[@]}" ${PKGS} &&
-              go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$)' ./hub/cmd/ipcam-hub/
+              go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_)' ./hub/cmd/ipcam-hub/
           } 2>&1 | tee "${RUNNER_TEMP}/test.log"
-      - name: Fuzz the UpdateSettings handler
+      - name: Fuzz the UpdateSettings and AddCamera handlers
         if: runner.os == 'Linux'
         id: fuzz
         run: |
           set -o pipefail
-          go test -run '^$' -fuzz '^FuzzHubService_UpdateSettings$' -fuzztime 30s ./hub/internal/rpc/ 2>&1 |
-            tee "${RUNNER_TEMP}/fuzz.log"
+          {
+            go test -run '^$' -fuzz '^FuzzHubService_UpdateSettings$' -fuzztime 30s ./hub/internal/rpc/ &&
+              go test -run '^$' -fuzz '^FuzzCameraService_AddCamera$' -fuzztime 30s ./hub/internal/rpc/
+          } 2>&1 | tee "${RUNNER_TEMP}/fuzz.log"
       - name: Show failures as annotations
         if: failure()
         env:

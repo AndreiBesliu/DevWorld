@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,8 +24,11 @@ import (
 	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/discovery"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/config"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/datadir"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/logging"
@@ -138,6 +142,7 @@ type hubd struct {
 	cat    *catalog.DB
 	comps  *health.Components
 	cfg    *config.Store
+	cams   *cameras.Service
 	ln     net.Listener
 	srv    *http.Server
 	cancel context.CancelFunc // the backup loop's
@@ -168,6 +173,14 @@ func (h *hubd) start(ctx context.Context, debugListen string) (step string, err 
 		return "config", err
 	}
 	h.comps.Set("config", hubv1.ComponentState_COMPONENT_STATE_OK, "")
+	// The cameras' passwords are sealed: DPAPI on Windows, the software
+	// key under state/keys elsewhere (as c2's OAuth secrets).
+	sealer, err := crypto.NewSealer(h.layout.Root)
+	if err != nil {
+		return "sealer", err
+	}
+	camHealth := newCameraHealth(h.comps)
+	h.cams = cameras.New(cameras.Deps{Catalog: h.cat, Config: h.cfg, Sealer: sealer, Log: h.log, OnHealth: camHealth.set})
 
 	loopCtx, cancel := context.WithCancel(context.Background())
 	h.cancel, h.done = cancel, make(chan struct{})
@@ -185,7 +198,11 @@ func (h *hubd) start(ctx context.Context, debugListen string) (step string, err 
 				Config:    h.cfg,
 				Catalog:   h.cat,
 				Health:    h.comps,
-				Log:       h.log,
+				Cameras:   h.cams,
+				Scan: func(ctx context.Context, found func(discovery.Found)) {
+					discovery.Scan(ctx, discovery.Options{}, found)
+				},
+				Log: h.log,
 			}),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
@@ -292,6 +309,38 @@ func (h *hubd) stop() {
 	if h.cat != nil {
 		_ = h.cat.Close()
 	}
+}
+
+// cameraHealth is the "cameras" component: OK while every probed camera
+// is OK, DEGRADED with the count of the others.
+type cameraHealth struct {
+	comps *health.Components
+
+	mu    sync.Mutex
+	state map[string]hubv1.CameraHealthState
+}
+
+func newCameraHealth(comps *health.Components) *cameraHealth {
+	comps.Set("cameras", hubv1.ComponentState_COMPONENT_STATE_OK, "")
+	return &cameraHealth{comps: comps, state: map[string]hubv1.CameraHealthState{}}
+}
+
+// set records a camera's health and sets the component.
+func (c *cameraHealth) set(id string, h *hubv1.CameraHealth) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.state[id] = h.GetState()
+	bad := 0
+	for _, st := range c.state {
+		if st != hubv1.CameraHealthState_CAMERA_HEALTH_STATE_OK {
+			bad++
+		}
+	}
+	if bad == 0 {
+		c.comps.Set("cameras", hubv1.ComponentState_COMPONENT_STATE_OK, "")
+		return
+	}
+	c.comps.Set("cameras", hubv1.ComponentState_COMPONENT_STATE_DEGRADED, "not_ok="+strconv.Itoa(bad))
 }
 
 // buildVersion is the binary's module version, "(devel)" for a local build.
