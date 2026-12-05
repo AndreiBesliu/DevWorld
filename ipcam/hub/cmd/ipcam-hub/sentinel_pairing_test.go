@@ -112,10 +112,17 @@ func TestSentinel_PairingSecretAndKeys(t *testing.T) {
 			if n := strings.Count(out, encoded); docker && n != 1 || !docker && n != 0 {
 				t.Errorf("stderr holds the ticket %d times (docker %v)", n, docker)
 			}
-			for name, fs := range secrets {
-				if name == "the pairing secret" {
-					continue
+			// Outside the Docker owner notice, stderr holds no secret in
+			// any form.
+			if docker {
+				begin := strings.Index(out, "==== ipcam hub pairing")
+				end := strings.Index(out, "==== end of pairing ====")
+				if begin < 0 || end < begin {
+					t.Fatal("stderr has no owner notice")
 				}
+				out = out[:begin] + out[end:]
+			}
+			for name, fs := range secrets {
 				for _, f := range fs {
 					if bytes.Contains([]byte(out), f) {
 						t.Errorf("stderr holds %s", name)

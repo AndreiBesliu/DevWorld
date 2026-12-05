@@ -49,6 +49,8 @@ type rtcOptions struct {
 	deps    func(*Deps)
 	live    live.Gateway
 	onClose func(string)
+	// connectTimeout is the session manager's time to connect and Hello.
+	connectTimeout time.Duration
 }
 
 func newRTCHub(t *testing.T, o rtcOptions) *rtcHub {
@@ -98,7 +100,8 @@ func newRTCHub(t *testing.T, o rtcOptions) *rtcHub {
 		g = noStreams{}
 	}
 	m, err := session.New(session.Options{Live: g, Identity: id, HubID: testHubID, Protocol: testProtocol, Trust: p.Trusted,
-		Handler: New(deps), Authorize: Authorize, Tier: health.TierH2, OnClose: o.onClose})
+		Handler: New(deps), Authorize: Authorize, Tier: health.TierH2, OnClose: o.onClose,
+		ConnectTimeout: o.connectTimeout})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -195,6 +195,9 @@ func (s *Session) Negotiate(_ context.Context, offerSDP string) (answerSDP strin
 	if err != nil {
 		return "", nil, err
 	}
+	if len(answerSDP) > crypto.MaxTranscriptPart {
+		return "", nil, fmt.Errorf("%w: the answer is too large to sign", ErrBadOffer)
+	}
 	return answerSDP, s.m.o.Identity.Sign(crypto.AnswerTranscript(offerSDP, answerSDP, s.id)), nil
 }
 
@@ -226,7 +229,10 @@ func (s *Session) readRTCP(sl *slot) {
 // onDataChannel serves the client's "rpc" channel through the bridge.
 func (s *Session) onDataChannel(dc *webrtc.DataChannel) {
 	if dc.Label() != "rpc" {
-		return // "bulk/<call_id>" channels come with MSE (F1-06)
+		// "bulk/<call_id>" channels come with MSE (F1-06); until then no
+		// other channel is served, nor kept.
+		dc.OnOpen(func() { _ = dc.Close() })
+		return
 	}
 	s.mu.Lock()
 	if s.rpc != nil || s.closed {
@@ -275,6 +281,9 @@ func (s *Session) Close() {
 		close(s.done)
 		if b != nil {
 			b.Close()
+			// The calls' handlers end with the session, before the hub
+			// closes what they use. Close is never called from a handler.
+			b.Wait()
 		}
 		s.wg.Wait()
 		_ = s.pc.Close()

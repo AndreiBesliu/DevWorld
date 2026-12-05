@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -145,5 +146,19 @@ func TestPermissions_EveryProcedureMapped(t *testing.T) {
 		if !seen[proc] {
 			t.Errorf("the table names %s, which does not exist", proc)
 		}
+	}
+}
+
+// TestHello_Deadline (AM-02): a session that connects but never says Hello
+// is closed at the connect timeout; one that said Hello stays.
+func TestHello_Deadline(t *testing.T) {
+	h := newRTCHub(t, rtcOptions{connectTimeout: 700 * time.Millisecond})
+	silent := dialHub(t, h, 1)
+	polite := dialHub(t, h, 1)
+	polite.hello(t, h)
+	waitClosed(t, h, silent.sid)
+	time.Sleep(300 * time.Millisecond)
+	if _, err := h.m.Session(polite.sid); err != nil {
+		t.Fatalf("the session that said Hello was closed: %v", err)
 	}
 }

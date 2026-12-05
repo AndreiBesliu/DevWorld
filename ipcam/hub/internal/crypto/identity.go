@@ -137,8 +137,16 @@ func Fingerprint(pub ed25519.PublicKey) string {
 	return h[0:4] + " " + h[4:8] + " " + h[8:12] + " " + h[12:16]
 }
 
+// MaxTranscriptPart is the longest part a transcript can carry: its length
+// prefix is a uint16. The callers bound every part below it; the SDP
+// answer, the only part the hub makes large, is checked before it is
+// signed.
+const MaxTranscriptPart = 1<<16 - 1
+
 // transcript joins parts, each prefixed with its length as a big-endian
-// uint16, so that no two lists of parts give the same bytes.
+// uint16, so that no two lists of parts give the same bytes. A part longer
+// than MaxTranscriptPart panics: a wrapped length would make the
+// transcript ambiguous.
 func transcript(parts ...[]byte) []byte {
 	n := 0
 	for _, p := range parts {
@@ -146,7 +154,10 @@ func transcript(parts ...[]byte) []byte {
 	}
 	out := make([]byte, 0, n)
 	for _, p := range parts {
-		out = binary.BigEndian.AppendUint16(out, uint16(len(p))) //nolint:gosec // G115: parts are short; SDP is capped at 64 KiB by validation
+		if len(p) > MaxTranscriptPart {
+			panic("crypto: a transcript part is longer than MaxTranscriptPart")
+		}
+		out = binary.BigEndian.AppendUint16(out, uint16(len(p))) //nolint:gosec // G115: checked above
 		out = append(out, p...)
 	}
 	return out

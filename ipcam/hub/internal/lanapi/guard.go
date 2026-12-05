@@ -16,14 +16,12 @@ var allowedOrigins = map[string]bool{
 	"https://tauri.localhost": true,
 }
 
-// cgnat is 100.64.0.0/10, which some LANs (and Tailscale) use.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
-
 // privateAddr reports whether a is on the LAN or the hub itself: loopback,
-// RFC 1918 and ULA, link-local, or CGNAT.
+// RFC 1918 and ULA, or link-local. CGNAT (100.64/10) is not: an ISP's
+// shared space is not the owner's LAN (plan F1-03).
 func privateAddr(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || cgnat.Contains(a)
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
 }
 
 // remotePrivate reports whether a connection's peer is on the LAN.

@@ -265,3 +265,38 @@ func TestTicketFile_Mode(t *testing.T) {
 		t.Fatalf("mode %v; want 0600", info.Mode().Perm())
 	}
 }
+
+// TestKeep_RotatesAndStops: Keep writes a new ticket after 5 wrong proofs
+// and returns once the hub is claimed (§8.1, review finding 4).
+func TestKeep_RotatesAndStops(t *testing.T) {
+	f := newFixture(t)
+	done := make(chan struct{})
+	go func() { defer close(done); f.p.Keep(t.Context()) }()
+	waitFile := func(not string) *commonv1.PairingTicket {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if tk, err := ReadTicketFile(f.path); err == nil && tk.GetTicketId() != not {
+				return tk
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("ticket.txt holds no new ticket")
+		return nil
+	}
+	a := waitFile("")
+	for range maxFailedClaims {
+		req := claim(a, device(t))
+		req.Proof[0] ^= 1
+		_, _ = f.p.Claim(t.Context(), req)
+	}
+	b := waitFile(a.GetTicketId())
+	if _, err := f.p.Claim(t.Context(), claim(b, device(t))); err != nil {
+		t.Fatalf("claim with the rotated ticket: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Keep did not return after the claim")
+	}
+}

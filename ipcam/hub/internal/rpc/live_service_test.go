@@ -286,3 +286,31 @@ func TestPTZ_SessionDropStops(t *testing.T) {
 	}
 }
 
+
+// TestAudit_SessionActor: a config change over a session is audited with
+// the session's device, not the hub's own id (review finding 9).
+func TestAudit_SessionActor(t *testing.T) {
+	h := newRTCHub(t, rtcOptions{live: newTickLive(t)})
+	c := dialHub(t, h, 1)
+	c.hello(t, h)
+	req := update("Hol", 0, "k1").Msg
+	if st := c.call(t, "/ipcam.hub.v1.HubService/UpdateSettings", req, &hubv1.UpdateSettingsResponse{}); st.GetCode() != 0 {
+		t.Fatalf("UpdateSettings: %v", st)
+	}
+	rows, err := audit.List(t.Context(), h.db, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, actor := "", ""
+	for _, r := range rows {
+		switch r.Action {
+		case "pairing.claimed":
+			owner = r.DeviceID
+		case "settings.update":
+			actor = r.DeviceID
+		}
+	}
+	if owner == "" || actor != owner {
+		t.Fatalf("settings.update by %q; want the owner %q", actor, owner)
+	}
+}

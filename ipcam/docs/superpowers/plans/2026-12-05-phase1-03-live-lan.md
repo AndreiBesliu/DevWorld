@@ -289,3 +289,12 @@ Tot nu se vede nimic în aplicație: ecranele vin în F1-06, iar aplicația de W
 - **Pion.** Versiunile Pion din hub sunt fixate la cele ale fork-ului MediaMTX (webrtc v4.2.20, ice v4.4.2, interceptor v0.1.48, rtcp v1.2.17): fork-ul cere modulul hub, iar un Pion mai nou îl muta pe `pion/transport/v5`, cu care nu compilează. În workspace, `go.work` alege tot v4.2.22 (cerut de spike-ul video), deci codul hub-ului compilează cu ambele.
 - **mDNS pentru ICE.** Rezolvarea candidaților `.local` (`MDNS` în `session`) leagă portul 5353 per PeerConnection, fără reutilizarea adresei, deci nu coexistă cu răspunzătorul `lanapi`. Conexiunea merge oricum prin candidații peer-reflexivi; repararea (un `transport.Net` cu `SO_REUSEADDR`) cere aceeași versiune Pion în workspace și în modul, deci rămâne pentru când se aliniază versiunile.
 
+- **După recenzia ramurii.**
+  - Puntea verifică întâi `Authorize` (sesiunea și permisiunea), apoi dacă procedura există: înainte de `Hello`, un client nu află ce proceduri are hub-ul. Refuzurile trec printr-o coadă mărginită (`2×MaxCalls`); un client care o umple e deconectat. Cererile neterminate au un buget comun de 8 MiB (`MaxBuffered`) și respectă termenul apelului.
+  - O sesiune are 15 s să se conecteze și să facă `Hello`; altfel e închisă. Canalele de date în afară de `rpc` sunt închise. Răspunsul SDP mai lung de 64 KiB e refuzat (limita transcriptului semnat).
+  - Biletul de împerechere se reînnoiește singur (`Pairing.Keep`) când expiră sau după 5 dovezi greșite, cât timp hub-ul nu are proprietar.
+  - `privateAddr` nu mai include CGNAT (100.64/10), cum cere planul. mDNS răspunde doar surselor private și intră în grup doar pe interfețele cu adresă IPv4 privată.
+  - `lanapi.Serve` se oprește și întoarce eroarea dacă `Accept` cade definitiv (componenta `lanapi` devine DOWN).
+  - Auditul (`camera.*`, `settings.update`) poartă dispozitivul sesiunii, nu `local`.
+  - Pe Windows, `ticket.txt.tmp` se creează direct cu DACL-ul restrâns (`CreateFile` cu descriptor), fără fereastră cu ACL-ul moștenit.
+  - Rămân pentru mai târziu: auditul unui `Hello` eșuat (F1-05, odată cu jurnalul de securitate); ACL-ul pentru SID-ul utilizatorului care instalează serviciul (F1-07); oprirea PTZ la o pierdere bruscă a clientului se face abia la timeout-ul ICE (~30 s). Testul de porturi verifică porturile deschise, nu și interfețele pe care ascultă.

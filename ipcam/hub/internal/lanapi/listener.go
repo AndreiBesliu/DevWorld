@@ -187,6 +187,8 @@ func (s *Server) Serve(ctx context.Context) error {
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(s.o.Log.Handler(), slog.LevelDebug),
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = tlsSrv.ServeTLS(tlsL, "", "") })
 	wg.Go(func() { _ = plainSrv.Serve(plainL) })
@@ -195,9 +197,15 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	acceptDone := make(chan error, 1)
 	go func() { acceptDone <- s.accept(ctx, tlsL, plainL) }()
-	<-ctx.Done()
-	_ = s.ln.Close()
-	err := <-acceptDone
+	var err error
+	select {
+	case <-ctx.Done():
+		_ = s.ln.Close()
+		err = <-acceptDone
+	case err = <-acceptDone: // the listener failed: stop serving and say so
+		stop()
+		_ = s.ln.Close()
+	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = tlsSrv.Shutdown(sctx)

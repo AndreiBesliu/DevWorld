@@ -82,11 +82,12 @@ type Pairing struct {
 	ticket  *commonv1.PairingTicket // nil once used, until the next Current
 	failed  int
 	claimed chan struct{} // closed once, by the claim
+	rotated chan struct{} // signaled when failed claims drop the ticket
 }
 
 // New returns a Pairing. It issues no ticket until Current.
 func New(d Deps) *Pairing {
-	return &Pairing{d: d, claimed: make(chan struct{})}
+	return &Pairing{d: d, claimed: make(chan struct{}), rotated: make(chan struct{}, 1)}
 }
 
 // Current returns the live ticket, issuing a new one, and rewriting
@@ -141,6 +142,36 @@ func (p *Pairing) issueLocked() (*commonv1.PairingTicket, error) {
 	return proto.CloneOf(t), nil
 }
 
+// Keep keeps ticket.txt holding a live ticket while the hub has no owner
+// (§8.1): it issues a new one when the current one expires or rotates
+// after failed claims. It returns when ctx ends or the hub is claimed.
+func (p *Pairing) Keep(ctx context.Context) {
+	for {
+		t, err := p.Current(ctx)
+		if errors.Is(err, ErrOwned) || ctx.Err() != nil {
+			return
+		}
+		wait := time.Minute // retry a failed issue
+		if err != nil {
+			p.d.Log.Warn("pairing ticket not issued", "err", err)
+		} else {
+			wait = max(t.GetExpiresAt().AsTime().Sub(p.d.Now()), 0)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-p.claimed:
+			timer.Stop()
+			return
+		case <-p.rotated:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
 // Proof is the claim's HMAC (§8.1 step 5), with account_id empty until
 // accounts exist (Phase 1b). Clients and tests compute it the same way.
 func Proof(secret []byte, hubID, accountID string, dkSPKI, nonce []byte) []byte {
@@ -170,6 +201,10 @@ func (p *Pairing) Claim(ctx context.Context, req *hubv1.PairDeviceRequest) (*hub
 		if p.failed >= maxFailedClaims {
 			p.ticket = nil
 			p.d.Log.Warn("pairing ticket rotated after failed claims", "ticket_id", t.GetTicketId())
+			select {
+			case p.rotated <- struct{}{}:
+			default:
+			}
 		}
 		return nil, ErrBadProof
 	}

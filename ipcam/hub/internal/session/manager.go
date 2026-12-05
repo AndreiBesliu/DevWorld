@@ -49,8 +49,10 @@ const DefaultICEPort = 7445
 // nackBuffer is how many sent packets the NACK responder keeps per stream.
 const nackBuffer = 512
 
-// connectTimeout closes a session whose client never connects.
-const connectTimeout = 30 * time.Second
+// connectTimeout closes a session whose client has not connected and said
+// Hello by then: an unauthenticated LAN device cannot hold a session slot
+// (AM-02).
+const connectTimeout = 15 * time.Second
 
 // Options configure a Manager.
 type Options struct {
@@ -77,7 +79,8 @@ type Options struct {
 	// OnClose, when set, is told each session that closes, on its own
 	// goroutine (PTZ stops what the session moved, X4).
 	OnClose func(sessionID string)
-	// ConnectTimeout overrides connectTimeout (tests).
+	// ConnectTimeout overrides connectTimeout (tests); Trust nil skips its
+	// Hello check (tests without Hello).
 	ConnectTimeout time.Duration
 	Now            func() time.Time
 	Log            *slog.Logger
@@ -97,6 +100,10 @@ type Manager struct {
 	sessions map[string]*Session
 	pending  int
 	closed   bool
+
+	// onClose counts the OnClose callbacks that run; Shutdown waits for
+	// them, so that a session's PTZ Stop is sent before the hub exits.
+	onClose sync.WaitGroup
 }
 
 // New opens the ICE UDP port and returns a Manager.
@@ -196,6 +203,9 @@ func (m *Manager) Accept(_ context.Context, offerSDP string) (sessionID, answerS
 	m.sessions[id] = s
 	m.mu.Unlock()
 	answerSDP, err = s.negotiate(offerSDP)
+	if err == nil && len(answerSDP) > crypto.MaxTranscriptPart {
+		err = fmt.Errorf("%w: the answer is too large to sign", ErrBadOffer)
+	}
 	if err != nil {
 		s.Close()
 		return "", "", nil, err
@@ -205,7 +215,8 @@ func (m *Manager) Accept(_ context.Context, offerSDP string) (sessionID, answerS
 	return id, answerSDP, m.o.Identity.Sign(crypto.AnswerTranscript(offerSDP, answerSDP, id)), nil
 }
 
-// closeUnconnected closes s when its client does not connect in time.
+// closeUnconnected closes s when its client has not connected, or has not
+// said Hello, in time.
 func (m *Manager) closeUnconnected(s *Session) {
 	t := time.NewTimer(m.o.ConnectTimeout)
 	defer t.Stop()
@@ -214,6 +225,11 @@ func (m *Manager) closeUnconnected(s *Session) {
 	case <-t.C:
 		if s.pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 			s.log.Info("live session closed: the client did not connect")
+			s.Close()
+			return
+		}
+		if _, ok := s.Grant(); !ok && m.o.Trust != nil {
+			s.log.Info("live session closed: the client did not say Hello")
 			s.Close()
 		}
 	}
@@ -275,6 +291,7 @@ func (m *Manager) Shutdown() {
 	for _, s := range all {
 		s.Close()
 	}
+	m.onClose.Wait()
 	_ = m.mux.Close()
 	_ = m.udp.Close()
 }
@@ -288,7 +305,7 @@ func (m *Manager) forget(s *Session) {
 	if ok {
 		s.log.Info("live session closed")
 		if m.o.OnClose != nil {
-			go m.o.OnClose(s.id)
+			m.onClose.Go(func() { m.o.OnClose(s.id) })
 		}
 	}
 }

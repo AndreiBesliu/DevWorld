@@ -55,6 +55,24 @@ func newCall(b *Bridge, id uint64, proc string, kind Kind, meta map[string]strin
 	return &call{b: b, id: id, proc: proc, kind: kind, meta: meta, ctx: ctx, cancel: cancel}
 }
 
+// watchDeadline fails a unary call whose request is still incomplete at its
+// deadline: no handler watches its context yet.
+func (c *call) watchDeadline() {
+	context.AfterFunc(c.ctx, func() {
+		c.mu.Lock()
+		started := c.started
+		c.mu.Unlock()
+		if started || c.b.ctx.Err() != nil {
+			return
+		}
+		code := connect.CodeCanceled
+		if errors.Is(c.ctx.Err(), context.DeadlineExceeded) {
+			code = connect.CodeDeadlineExceeded
+		}
+		c.fail(codeStatus(code))
+	})
+}
+
 // receive takes a fragment of a request message.
 func (c *call) receive(part []byte, more bool) {
 	c.mu.Lock()
@@ -68,6 +86,12 @@ func (c *call) receive(part []byte, more bool) {
 		c.fail(codeStatus(connect.CodeResourceExhausted))
 		return
 	}
+	if c.b.buffered.Add(int64(len(part))) > MaxBuffered {
+		c.b.buffered.Add(-int64(len(part)))
+		c.mu.Unlock()
+		c.fail(codeStatus(connect.CodeResourceExhausted))
+		return
+	}
 	c.buf = append(c.buf, part...)
 	if more {
 		c.mu.Unlock()
@@ -75,6 +99,7 @@ func (c *call) receive(part []byte, more bool) {
 	}
 	msg := c.buf
 	c.buf = nil
+	c.b.buffered.Add(-int64(len(msg)))
 	if !c.kind.Streaming() {
 		c.started = true
 		c.mu.Unlock()
@@ -136,6 +161,8 @@ func (c *call) fail(st *commonv1.Status) {
 	if c.override == nil {
 		c.override = st
 	}
+	c.b.buffered.Add(-int64(len(c.buf)))
+	c.buf = nil
 	started := c.started
 	if !started {
 		c.started = true // no handler will run

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/protobuf/encoding/protodelim"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
@@ -542,6 +544,20 @@ func FuzzFrameDecode(f *testing.F) {
 		b := New(Options{Handler: h.mux(t), Channel: newChannel(), Kind: testKind})
 		b.Receive(msg)
 		b.Receive(msg)
+		// The input as a sequence of length-delimited frames: calls that
+		// open, fragment and close across messages.
+		r := bytes.NewReader(msg)
+		for range 256 {
+			fr := &rtcv1.Frame{}
+			if protodelim.UnmarshalFrom(r, fr) != nil {
+				break
+			}
+			m, _ := proto.Marshal(fr)
+			b.Receive(m)
+		}
+		if n := b.buffered.Load(); n < 0 || n > MaxBuffered {
+			t.Fatalf("buffered %d bytes; want 0..%d", n, MaxBuffered)
+		}
 		b.Close()
 		done := make(chan struct{})
 		go func() {
@@ -554,4 +570,101 @@ func FuzzFrameDecode(f *testing.F) {
 			t.Fatal("the bridge's goroutines did not end after Close")
 		}
 	})
+}
+
+// TestBridge_RefusalsBounded: a peer that stops reading and floods opens
+// that are all refused gets no goroutine per refusal; past the queue the
+// session ends.
+func TestBridge_RefusalsBounded(t *testing.T) {
+	ch := newChannel()
+	ch.buffered.Store(highWater + 1) // the peer reads nothing
+	fatal := make(chan error, 1)
+	b := newBridge(t, (&handlers{}).mux(t), ch, func(o *Options) { o.OnFatal = func(err error) { fatal <- err } })
+	before := runtime.NumGoroutine()
+	for i := range uint64(5000) {
+		b.Receive(encode(t, open(i+1, "/ipcam.hub.v1.NoService/Nothing")))
+	}
+	if n := runtime.NumGoroutine() - before; n > 10 {
+		t.Fatalf("%d goroutines for 5000 refusals", n)
+	}
+	select {
+	case err := <-fatal:
+		if !errors.Is(err, errFlood) {
+			t.Fatalf("OnFatal(%v)", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the flood did not end the session")
+	}
+}
+
+// TestBridge_UnknownBeforeHello (CTR-10): Authorize runs before the
+// procedure's lookup, so an unknown first call ends the session too.
+func TestBridge_UnknownBeforeHello(t *testing.T) {
+	ch := newChannel()
+	fatal := make(chan error, 1)
+	b := newBridge(t, (&handlers{}).mux(t), ch, func(o *Options) {
+		o.Authorize = func(context.Context, string) error {
+			return fmt.Errorf("%w: %w", ErrEndSession, connect.NewError(connect.CodeUnauthenticated, errors.New("hello first")))
+		}
+		o.OnFatal = func(err error) { fatal <- err }
+	})
+	b.Receive(encode(t, open(1, "/ipcam.hub.v1.NoService/Nothing")))
+	fs := ch.waitFor(t, "the refusal", func(fs []*rtcv1.Frame) bool { return closed(fs, 1) != nil })
+	if c := closed(fs, 1).GetStatus().GetCode(); c != uint32(connect.CodeUnauthenticated) {
+		t.Fatalf("code %d; want unauthenticated", c)
+	}
+	select {
+	case <-fatal:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session was not ended")
+	}
+}
+
+// TestBridge_IncompleteRequestTimesOut: a unary request whose last
+// fragment never comes fails at the call's deadline and frees its bytes.
+func TestBridge_IncompleteRequestTimesOut(t *testing.T) {
+	ch := newChannel()
+	b := newBridge(t, (&handlers{}).mux(t), ch, nil)
+	b.Receive(encode(t, &rtcv1.Frame{CallId: 1, Body: &rtcv1.Frame_Open{Open: &rtcv1.CallOpen{
+		Procedure: "/ipcam.hub.v1.HubService/GetSettings", Timeout: durationpb.New(50 * time.Millisecond)}}}))
+	b.Receive(encode(t, &rtcv1.Frame{CallId: 1, Body: &rtcv1.Frame_Message{Message: make([]byte, 1000)}, Continued: true}))
+	fs := ch.waitFor(t, "the timeout", func(fs []*rtcv1.Frame) bool { return closed(fs, 1) != nil })
+	if c := closed(fs, 1).GetStatus().GetCode(); c != uint32(connect.CodeDeadlineExceeded) {
+		t.Fatalf("code %d; want deadline_exceeded", c)
+	}
+	if n := b.buffered.Load(); n != 0 {
+		t.Fatalf("%d bytes still held", n)
+	}
+}
+
+// TestBridge_BufferBudget: the calls of a session hold at most
+// MaxBuffered request bytes while reassembling.
+func TestBridge_BufferBudget(t *testing.T) {
+	ch := newChannel()
+	b := newBridge(t, (&handlers{}).mux(t), ch, nil)
+	part := make([]byte, 60<<10)
+	var refused uint64
+	for id := uint64(1); id <= MaxCalls && refused == 0; id++ {
+		b.Receive(encode(t, open(id, "/ipcam.hub.v1.HubService/GetSettings")))
+		for range (MaxMessage / len(part)) - 1 {
+			b.Receive(encode(t, &rtcv1.Frame{CallId: id, Body: &rtcv1.Frame_Message{Message: part}, Continued: true}))
+			if closed(ch.sent(), id) != nil {
+				refused = id
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		if closed(ch.sent(), id) != nil {
+			refused = id
+		}
+	}
+	if refused == 0 {
+		t.Fatal("no call was refused")
+	}
+	if c := closed(ch.sent(), refused).GetStatus().GetCode(); c != uint32(connect.CodeResourceExhausted) {
+		t.Fatalf("code %d; want resource_exhausted", c)
+	}
+	if n := b.buffered.Load(); n > MaxBuffered {
+		t.Fatalf("%d bytes held; want at most %d", n, MaxBuffered)
+	}
 }

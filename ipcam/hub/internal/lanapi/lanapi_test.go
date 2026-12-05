@@ -9,8 +9,10 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -429,7 +431,7 @@ func TestLan_CertStableAcrossRestart(t *testing.T) {
 
 func TestPrivateAddr(t *testing.T) {
 	for s, want := range map[string]bool{
-		"127.0.0.1": true, "192.168.1.2": true, "10.1.2.3": true, "172.16.0.1": true, "100.64.1.1": true,
+		"127.0.0.1": true, "192.168.1.2": true, "10.1.2.3": true, "172.16.0.1": true, "100.64.1.1": false,
 		"169.254.1.1": true, "fe80::1": true, "fd00::1": true, "::ffff:192.168.1.2": true,
 		"8.8.8.8": false, "100.128.0.1": false, "2001:db8::1": false, "172.32.0.1": false,
 	} {
@@ -439,3 +441,32 @@ func TestPrivateAddr(t *testing.T) {
 	}
 }
 
+// failingListener fails every Accept with a lasting error.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Accept() (net.Conn, error) {
+	return nil, errors.New("accept: too many open files")
+}
+
+// TestServe_ReturnsWhenAcceptFails: a listener that stops accepting ends
+// Serve with its error, so the hub marks the LAN API down (review
+// finding 11).
+func TestServe_ReturnsWhenAcceptFails(t *testing.T) {
+	h := newHub(t)
+	s, err := New(t.Context(), Options{Addr: "127.0.0.1:0", HubID: testHubID, Identity: h.id, Pairing: h.pairing, Sessions: fakeSessions{},
+		CertDir: filepath.Join(h.dir, "certs"), Sealer: h.sealer, LANIPs: h.lanIPs, StartedAt: h.clock.Now(), Now: h.clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ln = failingListener{s.ln}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(t.Context()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Serve returned nil after Accept failed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve kept running after Accept failed")
+	}
+}

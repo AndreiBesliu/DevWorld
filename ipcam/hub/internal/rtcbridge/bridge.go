@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -35,6 +36,18 @@ const (
 // maxQueued is how many whole request messages of a stream may wait for
 // its handler.
 const maxQueued = 64
+
+// MaxBuffered bounds the request bytes that all of a session's calls hold
+// while they reassemble: past it a fragment fails its call with
+// resource_exhausted. Without it a peer could hold MaxCalls × MaxMessage.
+const MaxBuffered = 8 << 20
+
+// maxRefusals is how many refused calls' close frames may wait to be sent;
+// a peer that outruns them breaks the protocol.
+const maxRefusals = 2 * MaxCalls
+
+// errFlood is a peer that opens calls faster than their refusals drain.
+var errFlood = errors.New("rtcbridge: too many refused calls")
 
 // Channel is the "rpc" data channel. Pion's *webrtc.DataChannel satisfies it
 // through a small adapter in the session package.
@@ -114,6 +127,12 @@ type Bridge struct {
 	sendMu sync.Mutex
 	low    chan struct{}
 
+	// refusals are the close frames of calls refused before a handler
+	// ran, sent in order by one goroutine.
+	refusals chan *rtcv1.Frame
+	// buffered is the request bytes the calls hold while they reassemble.
+	buffered atomic.Int64
+
 	fatalOnce sync.Once
 	wg        sync.WaitGroup
 }
@@ -130,14 +149,30 @@ func New(o Options) *Bridge {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(o.Context)
-	b := &Bridge{o: o, ctx: ctx, cancel: cancel, calls: map[uint64]*call{}, low: make(chan struct{}, 1)}
+	b := &Bridge{o: o, ctx: ctx, cancel: cancel, calls: map[uint64]*call{}, low: make(chan struct{}, 1),
+		refusals: make(chan *rtcv1.Frame, maxRefusals)}
 	o.Channel.OnBufferedAmountLow(func() {
 		select {
 		case b.low <- struct{}{}:
 		default:
 		}
 	})
+	b.wg.Add(1)
+	go b.sendRefusals()
 	return b
+}
+
+// sendRefusals sends the refused calls' close frames until Close.
+func (b *Bridge) sendRefusals() {
+	defer b.wg.Done()
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case f := <-b.refusals:
+			_ = b.send(f)
+		}
+	}
 }
 
 // Receive handles one SCTP message of the "rpc" channel. It never blocks
@@ -201,15 +236,21 @@ func (b *Bridge) open(id uint64, open *rtcv1.CallOpen) {
 		return
 	}
 	b.lastID = id
+	b.mu.Unlock()
 	proc := open.GetProcedure()
-	if len(b.calls) >= MaxCalls {
-		b.mu.Unlock()
-		b.closeAsync(id, codeStatus(connect.CodeResourceExhausted))
-		return
+	kind, known := b.o.Kind(proc)
+	// Authorize first: a call before Hello ends the session whatever its
+	// procedure (CTR-10).
+	if b.o.Authorize != nil {
+		if err := b.o.Authorize(b.ctx, proc); err != nil {
+			b.closeAsync(id, errStatus(err))
+			if errors.Is(err, ErrEndSession) {
+				b.fatal(err)
+			}
+			return
+		}
 	}
-	kind, ok := b.o.Kind(proc)
-	if !ok {
-		b.mu.Unlock()
+	if !known {
 		b.closeAsync(id, codeStatus(connect.CodeUnimplemented))
 		return
 	}
@@ -226,29 +267,23 @@ func (b *Bridge) open(id uint64, open *rtcv1.CallOpen) {
 			timeout = limit
 		}
 	}
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	if len(b.calls) >= MaxCalls {
+		b.mu.Unlock()
+		b.closeAsync(id, codeStatus(connect.CodeResourceExhausted))
+		return
+	}
 	c := newCall(b, id, proc, kind, open.GetMetadata(), timeout)
 	b.calls[id] = c
 	b.mu.Unlock()
-	if b.o.Authorize != nil {
-		if err := b.o.Authorize(c.ctx, proc); err != nil {
-			b.mu.Lock()
-			delete(b.calls, id)
-			b.mu.Unlock()
-			c.cancel()
-			end := errors.Is(err, ErrEndSession)
-			b.wg.Add(1)
-			go func() {
-				defer b.wg.Done()
-				_ = b.send(closeFrame(id, errStatus(err)))
-				if end {
-					b.fatal(err)
-				}
-			}()
-			return
-		}
-	}
 	if kind.Streaming() {
 		c.startStream()
+	} else {
+		c.watchDeadline()
 	}
 }
 
@@ -284,13 +319,15 @@ func (b *Bridge) remove(id uint64) {
 	b.mu.Unlock()
 }
 
-// closeAsync sends a call's close frame without blocking Receive.
+// closeAsync queues the close frame of a call that no handler ran, without
+// blocking Receive. A full queue ends the session: the peer opens calls
+// faster than it reads their refusals.
 func (b *Bridge) closeAsync(id uint64, st *commonv1.Status) {
-	b.wg.Add(1)
-	go func() {
-		defer b.wg.Done()
-		_ = b.send(closeFrame(id, st))
-	}()
+	select {
+	case b.refusals <- closeFrame(id, st):
+	default:
+		b.fatal(errFlood)
+	}
 }
 
 // errClosed is a send after Close.

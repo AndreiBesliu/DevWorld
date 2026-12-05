@@ -81,6 +81,9 @@ func (h *hubd) startLive(ctx context.Context, o startOptions, sealer crypto.Seal
 	})
 	h.streamsChanged()
 	h.lanDone.Go(func() { h.applyStreams(lanCtx) })
+	if !owned {
+		h.lanDone.Go(func() { h.pair.Keep(lanCtx) })
+	}
 	return "", nil
 }
 

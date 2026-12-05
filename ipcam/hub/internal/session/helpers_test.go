@@ -203,7 +203,7 @@ func newManager(t *testing.T, g live.Gateway, tier health.Tier) *Manager {
 	if tier == "" {
 		tier = health.TierH2
 	}
-	m, err := New(Options{Live: g, Identity: identity(t), Tier: tier})
+	m, err := New(Options{Live: g, Identity: identity(t), Tier: tier, ConnectTimeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}

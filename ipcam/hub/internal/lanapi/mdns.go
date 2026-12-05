@@ -40,7 +40,8 @@ type responder struct {
 }
 
 // newResponder binds the shared mDNS port and joins the group on every
-// multicast interface; joining fails only when no interface takes it.
+// multicast interface with a private IPv4 address; joining fails only
+// when no interface takes it.
 func newResponder(label string, port uint16, ips func() []netip.Addr, log *slog.Logger) (*responder, error) {
 	lc := net.ListenConfig{Control: reuseAddr}
 	pconn, err := lc.ListenPacket(context.Background(), "udp4", fmt.Sprintf("0.0.0.0:%d", mdnsPort))
@@ -56,7 +57,7 @@ func newResponder(label string, port uint16, ips func() []netip.Addr, log *slog.
 	ifaces, _ := net.Interfaces()
 	joined := 0
 	for i := range ifaces {
-		if ifaces[i].Flags&net.FlagUp == 0 || ifaces[i].Flags&net.FlagMulticast == 0 {
+		if ifaces[i].Flags&net.FlagUp == 0 || ifaces[i].Flags&net.FlagMulticast == 0 || !hasPrivateV4(&ifaces[i]) {
 			continue
 		}
 		if pc.JoinGroup(&ifaces[i], mdnsGroup) == nil {
@@ -82,6 +83,20 @@ func newResponder(label string, port uint16, ips func() []netip.Addr, log *slog.
 		return nil, fmt.Errorf("lanapi: mdns: %w", err)
 	}
 	return r, nil
+}
+
+// hasPrivateV4 reports whether ifc has a private (LAN) IPv4 address.
+func hasPrivateV4(ifc *net.Interface) bool {
+	addrs, err := ifc.Addrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Is4() && privateAddr(p.Addr()) {
+			return true
+		}
+	}
+	return false
 }
 
 // run answers queries until ctx ends; it announces the service at start
@@ -126,6 +141,9 @@ func (r *responder) run(ctx context.Context) {
 // for a unicast answer or is not an mDNS port (a legacy query, RFC 6762
 // §6.7), with the query's id and question.
 func (r *responder) handle(msg []byte, from *net.UDPAddr) {
+	if a, ok := netip.AddrFromSlice(from.IP); !ok || !privateAddr(a) {
+		return // only the LAN learns the hub's names
+	}
 	var p dnsmessage.Parser
 	h, err := p.Start(msg)
 	if err != nil || h.Response {

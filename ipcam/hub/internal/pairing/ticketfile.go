@@ -104,12 +104,17 @@ func writeTicketFile(path string, text []byte) error {
 		return fmt.Errorf("pairing: %w", err)
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, text, 0o600); err != nil { //nolint:gosec // G703: the hub's pairing folder
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) { //nolint:gosec // G703: the hub's pairing folder
 		return fmt.Errorf("pairing: %w", err)
 	}
-	if err := restrictTicketFile(tmp); err != nil {
-		_ = os.Remove(tmp) //nolint:gosec // G703: the hub's pairing folder
+	f, err := createTicketFile(tmp)
+	if err != nil {
 		return err
+	}
+	_, werr := f.Write(text)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = os.Remove(tmp) //nolint:gosec // G703: the hub's pairing folder
+		return fmt.Errorf("pairing: %w", err)
 	}
 	if err := os.Rename(tmp, path); err != nil { //nolint:gosec // G703: the hub's pairing folder
 		return fmt.Errorf("pairing: %w", err)

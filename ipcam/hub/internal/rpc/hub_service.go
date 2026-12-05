@@ -12,7 +12,6 @@ import (
 
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
 	"github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1/hubv1connect"
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
 )
 
 // idempotencyTTL is how long a repeat of an idempotency key returns the
@@ -90,7 +89,7 @@ func (s *hubService) UpdateSettings(ctx context.Context, req *connect.Request[hu
 func (s *hubService) update(ctx context.Context, m *hubv1.UpdateSettingsRequest) (*hubv1.UpdateSettingsResponse, error) {
 	// In F1-01 only the hub's loopback listener reaches here; F1-03's
 	// sessions give each request its device.
-	rev, err := s.deps.Config.UpdateSettings(ctx, audit.LocalDevice, m.GetExpectedConfigRevision(), m.GetSettings())
+	rev, err := s.deps.Config.UpdateSettings(ctx, actor(ctx), m.GetExpectedConfigRevision(), m.GetSettings())
 	if err != nil {
 		return nil, err
 	}
