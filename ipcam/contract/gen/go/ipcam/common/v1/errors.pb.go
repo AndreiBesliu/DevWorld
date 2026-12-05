@@ -199,6 +199,63 @@ func (x *ErrorInfo) GetParams() map[string]string {
 	return nil
 }
 
+// Status is the outcome of a call carried outside Connect's own framing, as
+// on the WebRTC data channel (spec 7.6): the Connect code and, for an error,
+// its ErrorInfo. Like ErrorInfo, it holds no text for the user.
+type Status struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Connect's numeric code: 0 is OK, 1 canceled, ... 16 unauthenticated.
+	Code uint32 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	// Set for every error (CTR-13).
+	ErrorInfo     *ErrorInfo `protobuf:"bytes,2,opt,name=error_info,json=errorInfo,proto3" json:"error_info,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Status) Reset() {
+	*x = Status{}
+	mi := &file_ipcam_common_v1_errors_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Status) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Status) ProtoMessage() {}
+
+func (x *Status) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_common_v1_errors_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Status.ProtoReflect.Descriptor instead.
+func (*Status) Descriptor() ([]byte, []int) {
+	return file_ipcam_common_v1_errors_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Status) GetCode() uint32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *Status) GetErrorInfo() *ErrorInfo {
+	if x != nil {
+		return x.ErrorInfo
+	}
+	return nil
+}
+
 var File_ipcam_common_v1_errors_proto protoreflect.FileDescriptor
 
 const file_ipcam_common_v1_errors_proto_rawDesc = "" +
@@ -212,7 +269,11 @@ const file_ipcam_common_v1_errors_proto_rawDesc = "" +
 	"\x06params\x18\x04 \x03(\v2&.ipcam.common.v1.ErrorInfo.ParamsEntryR\x06params\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xf8\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"`\n" +
+	"\x06Status\x12\x1b\n" +
+	"\x04code\x18\x01 \x01(\rB\a\xbaH\x04*\x02\x18\x10R\x04code\x129\n" +
+	"\n" +
+	"error_info\x18\x02 \x01(\v2\x1a.ipcam.common.v1.ErrorInfoR\terrorInfo*\xf8\x05\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dERROR_REASON_PROTOCOL_TOO_OLD\x10d\x12#\n" +
@@ -249,22 +310,24 @@ func file_ipcam_common_v1_errors_proto_rawDescGZIP() []byte {
 }
 
 var file_ipcam_common_v1_errors_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ipcam_common_v1_errors_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_ipcam_common_v1_errors_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_ipcam_common_v1_errors_proto_goTypes = []any{
 	(ErrorReason)(0),            // 0: ipcam.common.v1.ErrorReason
 	(*ErrorInfo)(nil),           // 1: ipcam.common.v1.ErrorInfo
-	nil,                         // 2: ipcam.common.v1.ErrorInfo.ParamsEntry
-	(*durationpb.Duration)(nil), // 3: google.protobuf.Duration
+	(*Status)(nil),              // 2: ipcam.common.v1.Status
+	nil,                         // 3: ipcam.common.v1.ErrorInfo.ParamsEntry
+	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
 }
 var file_ipcam_common_v1_errors_proto_depIdxs = []int32{
 	0, // 0: ipcam.common.v1.ErrorInfo.reason:type_name -> ipcam.common.v1.ErrorReason
-	3, // 1: ipcam.common.v1.ErrorInfo.retry_after:type_name -> google.protobuf.Duration
-	2, // 2: ipcam.common.v1.ErrorInfo.params:type_name -> ipcam.common.v1.ErrorInfo.ParamsEntry
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	4, // 1: ipcam.common.v1.ErrorInfo.retry_after:type_name -> google.protobuf.Duration
+	3, // 2: ipcam.common.v1.ErrorInfo.params:type_name -> ipcam.common.v1.ErrorInfo.ParamsEntry
+	1, // 3: ipcam.common.v1.Status.error_info:type_name -> ipcam.common.v1.ErrorInfo
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_ipcam_common_v1_errors_proto_init() }
@@ -278,7 +341,7 @@ func file_ipcam_common_v1_errors_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipcam_common_v1_errors_proto_rawDesc), len(file_ipcam_common_v1_errors_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -1,0 +1,48 @@
+{
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "callId": "6",
+        "open": {
+          "procedure": "/ipcam.hub.v1.CameraService/GetCamera",
+          "metadata": {
+            "correlation-id": "0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f"
+          },
+          "timeout": "15s"
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "6",
+        "message": "CiQwMTkzYTRiMi03YzExLTdkMmUtOWYwMC0wMDAwMDAwMDAwMDk="
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "6",
+        "halfClose": {}
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "6",
+        "close": {
+          "status": {
+            "code": 5,
+            "errorInfo": {
+              "correlationId": "0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f",
+              "params": {
+                "camera_id": "0193a4b2-7c11-7d2e-9f00-000000000009"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

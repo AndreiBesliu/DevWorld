@@ -1,0 +1,47 @@
+{
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "callId": "1",
+        "open": {
+          "procedure": "/ipcam.hub.v1.HubService/GetSettings",
+          "metadata": {
+            "correlation-id": "0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f"
+          },
+          "timeout": "15s"
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "1",
+        "message": ""
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "1",
+        "halfClose": {}
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "1",
+        "message": "EAM="
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "1",
+        "close": {
+          "status": {}
+        }
+      }
+    }
+  ]
+}

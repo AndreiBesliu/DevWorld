@@ -1,0 +1,62 @@
+{
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "callId": "2",
+        "open": {
+          "procedure": "/ipcam.hub.v1.LiveService/WatchLiveEvents",
+          "metadata": {
+            "correlation-id": "0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f"
+          }
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "2",
+        "message": ""
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "2",
+        "halfClose": {}
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "2",
+        "message": "CjAIARIkMDE5M2E0YjItN2MxMS03ZDJlLTlmMDAtMDAwMDAwMDAwMDAxGAEgkL8FKAI="
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "2",
+        "message": "EhQQAhoQaDI2NV91bnN1cHBvcnRlZA=="
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "2",
+        "cancel": {}
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "2",
+        "close": {
+          "status": {
+            "code": 1
+          }
+        }
+      }
+    }
+  ]
+}
