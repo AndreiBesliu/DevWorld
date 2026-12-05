@@ -232,6 +232,17 @@ var migrations = []string{
 		onvif_token  TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (camera_id, profile)
 	);`,
+	// 7: the hub's trust list (F1-03, §10.5, §11.3): the devices whose key
+	// (DK, ECDSA P-256 SPKI) may open a session. In the MVP there is one
+	// grant, the owner's (O8.8); pinned_via says how the device pinned HIK.
+	`CREATE TABLE trusted_devices (
+		device_id   TEXT PRIMARY KEY,
+		dk_spki     BLOB NOT NULL UNIQUE,
+		name        TEXT NOT NULL,
+		role        TEXT NOT NULL CHECK (role IN ('owner')),
+		pinned_via  TEXT NOT NULL CHECK (pinned_via IN ('qr', 'ticket_file')),
+		added_at_ms INTEGER NOT NULL
+	);`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.
