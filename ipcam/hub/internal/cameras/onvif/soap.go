@@ -53,6 +53,10 @@ var (
 	// ErrNotSupported is an ActionNotSupported fault: the camera does not
 	// have the operation. It is an ErrFault too.
 	ErrNotSupported = fmt.Errorf("%w: the camera does not support the action", ErrFault)
+	// ErrNotOnvif is a web server that answers the device service's path
+	// with something that is not SOAP, such as a 404: a camera whose ONVIF
+	// is disabled. It is an ErrUnreachable too.
+	ErrNotOnvif = fmt.Errorf("%w: the web server is not an ONVIF service", ErrUnreachable)
 	// ErrBadReply is a reply over maxResponse (limits.go), cut there.
 	ErrBadReply = errors.New("onvif: the camera's reply is too large")
 )
@@ -229,9 +233,10 @@ func decodeReply(status int, header http.Header, raw []byte, out any) soapResult
 	res := soapResult{status: status, header: header}
 	var env responseEnvelope
 	if xml.Unmarshal(raw, &env) != nil {
-		if status/100 == 2 {
-			res.err = fmt.Errorf("%w: the response is not SOAP", ErrUnreachable)
-		} else {
+		switch {
+		case status/100 == 2, status == http.StatusNotFound, status == http.StatusMethodNotAllowed:
+			res.err = fmt.Errorf("%w: HTTP %d", ErrNotOnvif, status)
+		default:
 			res.err = fmt.Errorf("%w: HTTP %d", ErrUnreachable, status)
 		}
 		return res

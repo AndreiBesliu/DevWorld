@@ -43,6 +43,14 @@ const (
 // DevicePath is the device service's path in XAddr.
 const DevicePath = "/onvif/device_service"
 
+// SnapshotPath is the snapshot's path, which GetSnapshotUri gives when
+// Config.SnapshotURI is "": a JPEG behind the camera's HTTP digest (or
+// basic) login.
+const SnapshotPath = "/onvif/snapshot.jpg"
+
+// SnapshotJPEG is the camera's snapshot: the smallest JPEG's markers.
+var SnapshotJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9}
+
 // The services' paths.
 const (
 	eventsPath       = "/onvif/events_service"
@@ -348,6 +356,10 @@ func (s *Sim) serve(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.WebServer != "" {
 		w.Header().Set("Server", s.cfg.WebServer)
 	}
+	if r.Method == http.MethodGet && r.URL.Path == SnapshotPath {
+		s.snapshot(w, r)
+		return
+	}
 	if r.Method == http.MethodGet {
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{Op: "GET " + r.URL.Path, Auth: AuthNone, Accepted: true})
@@ -401,6 +413,36 @@ func (s *Sim) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dispatch(w, r, op, env.Body.Inner)
+}
+
+// snapshot answers a GET of the snapshot: the JPEG with an HTTP login,
+// else the challenges.
+func (s *Sim) snapshot(w http.ResponseWriter, r *http.Request) {
+	method, ok := s.authenticate(r, &envelopeIn{})
+	var raw bytes.Buffer
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			fmt.Fprintf(&raw, "%s: %s\n", k, v)
+		}
+	}
+	raw.WriteString(r.URL.String() + "\n")
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{Op: "GET " + SnapshotPath, Auth: method, Accepted: ok, raw: raw.Bytes()})
+	s.mu.Unlock()
+	if !ok {
+		nonce := randomHex(16)
+		s.mu.Lock()
+		s.nonces[nonce] = true
+		s.mu.Unlock()
+		w.Header().Add("WWW-Authenticate", `Digest realm="onviftest", qop="auth", nonce="`+nonce+`", algorithm=MD5`)
+		if s.cfg.Basic {
+			w.Header().Add("WWW-Authenticate", `Basic realm="onviftest"`)
+		}
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = w.Write(SnapshotJPEG)
 }
 
 // refuse answers a request whose login failed: a 401 with the HTTP
@@ -542,7 +584,11 @@ func (s *Sim) dispatch(w http.ResponseWriter, r *http.Request, op string, body [
 		reply(w, `<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>`+esc(s.streamURI(body))+
 			`</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`)
 	case "GetSnapshotUri":
-		reply(w, `<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>`+esc(s.cfg.SnapshotURI)+
+		uri := s.cfg.SnapshotURI
+		if uri == "" {
+			uri = s.srv.URL + SnapshotPath
+		}
+		reply(w, `<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>`+esc(uri)+
 			`</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>`)
 	case "CreatePullPointSubscription":
 		s.create(w, body)

@@ -49,6 +49,9 @@ func (c *client) syncClock(ctx context.Context) error {
 	defer cancel()
 	var resp device.GetSystemDateAndTimeResponse
 	body := `<tds:GetSystemDateAndTime/>`
+	// The camera's time is taken at the midpoint of the request's round
+	// trip (§8.2).
+	sent := c.now()
 	res, err := c.anon(ctx, c.cam.XAddr, actionGetSystemDateAndTime, body, &resp)
 	if err != nil {
 		return err
@@ -57,13 +60,14 @@ func (c *client) syncClock(ctx context.Context) error {
 		c.mu.Lock()
 		c.noteChallenges(res.header)
 		c.mu.Unlock()
+		sent = c.now()
 		if err := c.call(ctx, c.cam.XAddr, actionGetSystemDateAndTime, "", body, &resp); err != nil {
 			return err
 		}
 	} else if res.err != nil {
 		return res.err
 	}
-	at := c.now()
+	at := sent.Add(c.now().Sub(sent) / 2)
 	u := resp.SystemDateAndTime.UTCDateTime
 	if u.Date.Year == 0 {
 		// A camera that gives no UTC time: its WS-UsernameToken is

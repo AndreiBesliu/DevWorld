@@ -194,6 +194,44 @@ var migrations = []string{
 		cleared_ms INTEGER,
 		acked_ms   INTEGER
 	);`,
+	// 6: the cameras (F1-02, §4.6) and what the analysis found of their
+	// streams. A camera's password is a sealed row of secrets; a camera
+	// without credentials has no secret_id. rtsp_path never holds user info.
+	// The catalog does not turn on SQLite's foreign keys: the cameras code
+	// deletes a camera's streams and secret with it, in one transaction.
+	`CREATE TABLE cameras (
+		id                TEXT PRIMARY KEY,
+		name              TEXT NOT NULL,
+		vendor            TEXT NOT NULL DEFAULT '',
+		model             TEXT NOT NULL DEFAULT '',
+		firmware          TEXT NOT NULL DEFAULT '',
+		host              TEXT NOT NULL,
+		onvif_port        INTEGER NOT NULL DEFAULT 0,
+		source            TEXT NOT NULL CHECK (source IN ('onvif', 'rtsp_url')),
+		rtsp_path         TEXT NOT NULL DEFAULT '',
+		mode              TEXT NOT NULL DEFAULT 'continuous' CHECK (mode IN ('continuous', 'events', 'off')),
+		recording_enabled INTEGER NOT NULL DEFAULT 1,
+		audio_enabled     INTEGER NOT NULL DEFAULT 0,
+		min_power_loss    INTEGER NOT NULL DEFAULT 1,
+		time_offset_ms    INTEGER NOT NULL DEFAULT 0,
+		caps              BLOB NOT NULL DEFAULT x'',
+		secret_id         TEXT REFERENCES secrets(id),
+		created_ms        INTEGER NOT NULL
+	);
+	CREATE TABLE camera_streams (
+		camera_id    TEXT NOT NULL REFERENCES cameras(id),
+		profile      TEXT NOT NULL CHECK (profile IN ('main', 'sub')),
+		codec        TEXT NOT NULL DEFAULT '',
+		width        INTEGER NOT NULL DEFAULT 0,
+		height       INTEGER NOT NULL DEFAULT 0,
+		fps          REAL NOT NULL DEFAULT 0,
+		gop          INTEGER NOT NULL DEFAULT 0,
+		bitrate_kbps INTEGER NOT NULL DEFAULT 0,
+		b_frames     INTEGER NOT NULL DEFAULT 0,
+		smart_codec  INTEGER NOT NULL DEFAULT 0,
+		onvif_token  TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (camera_id, profile)
+	);`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.

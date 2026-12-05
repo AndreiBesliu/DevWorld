@@ -15,7 +15,13 @@ var phase1Columns = map[string][]string{
 	"config_revisions": {"revision", "at_ms", "actor", "diff"},
 	"audit_log":        {"seq", "ts_ms", "device_id", "action", "target", "details", "prev_hash", "hash"},
 	"alerts":           {"id", "kind", "camera_id", "raised_ms", "cleared_ms", "acked_ms"},
+	"cameras": {"id", "name", "vendor", "model", "firmware", "host", "onvif_port", "source", "rtsp_path", "mode",
+		"recording_enabled", "audio_enabled", "min_power_loss", "time_offset_ms", "caps", "secret_id", "created_ms"},
+	"camera_streams": {"camera_id", "profile", "codec", "width", "height", "fps", "gop", "bitrate_kbps", "b_frames", "smart_codec", "onvif_token"},
 }
+
+// phase0Migrations is how many migrations the Phase 0 spikes wrote.
+const phase0Migrations = 4
 
 func tableColumns(t *testing.T, db *DB, table string) []string {
 	t.Helper()
@@ -60,7 +66,7 @@ func TestMigration_Phase1Tables(t *testing.T) {
 func TestMigration_Phase1OnSpikeCatalog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.db")
 	all := migrations
-	migrations = all[:len(all)-1]
+	migrations = all[:phase0Migrations]
 	old, err := Open(t.Context(), path)
 	migrations = all
 	if err != nil {
@@ -86,6 +92,41 @@ func TestMigration_Phase1OnSpikeCatalog(t *testing.T) {
 	}
 	if segs, err := db.Segments(t.Context()); err != nil || len(segs) != 1 {
 		t.Fatalf("segments after the migration: %d, %v; want the 1 row", len(segs), err)
+	}
+}
+
+// TestMigration_Cameras: a camera has F1-02's defaults, and its source,
+// mode and stream profiles are checked.
+func TestMigration_Cameras(t *testing.T) {
+	db := openTest(t)
+	ctx := t.Context()
+	exec := func(q string, args ...any) error {
+		_, err := db.sql.ExecContext(ctx, q, args...)
+		return err
+	}
+	if err := exec("INSERT INTO cameras (id, name, host, source, created_ms) VALUES ('c1', 'Poarta', '10.0.0.2', 'onvif', 1)"); err != nil {
+		t.Fatalf("a camera without credentials: %v", err)
+	}
+	var mode string
+	var rec, audio, mpl int
+	if err := db.sql.QueryRowContext(ctx, "SELECT mode, recording_enabled, audio_enabled, min_power_loss FROM cameras WHERE id = 'c1'").
+		Scan(&mode, &rec, &audio, &mpl); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "continuous" || rec != 1 || audio != 0 || mpl != 1 {
+		t.Fatalf("defaults = %s %d %d %d; want continuous 1 0 1", mode, rec, audio, mpl)
+	}
+	if err := exec("INSERT INTO cameras (id, name, host, source, mode, created_ms) VALUES ('c2', 'x', 'h', 'onvif', 'sometimes', 1)"); err == nil {
+		t.Error("a camera with mode 'sometimes' was stored")
+	}
+	if err := exec("INSERT INTO cameras (id, name, host, source, created_ms) VALUES ('c3', 'x', 'h', 'ftp', 1)"); err == nil {
+		t.Error("a camera with source 'ftp' was stored")
+	}
+	if err := exec("INSERT INTO camera_streams (camera_id, profile, codec) VALUES ('c1', 'sub', 'h264')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec("INSERT INTO camera_streams (camera_id, profile) VALUES ('c1', 'third')"); err == nil {
+		t.Error("a stream with profile 'third' was stored")
 	}
 }
 

@@ -170,3 +170,53 @@ func TestStore_UnknownFieldsDropped(t *testing.T) {
 		t.Fatal("UpdateSettings changed the caller's message")
 	}
 }
+
+// TestConfigApply_ConflictAndRollback: Apply writes the change, a revision
+// and an audit event together; a stale revision or a failed change writes
+// none of them.
+func TestConfigApply_ConflictAndRollback(t *testing.T) {
+	s, db := newStore(t)
+	ctx := t.Context()
+	write := func(tx *sql.Tx, v string) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?)", v, []byte(v))
+		return err
+	}
+	rev, err := s.Apply(ctx, audit.LocalDevice, 0, "test.add", "a", func(tx *sql.Tx) (proto.Message, error) {
+		return settings("a", "ro"), write(tx, "a")
+	})
+	if err != nil || rev != 1 {
+		t.Fatalf("Apply: %d, %v; want 1", rev, err)
+	}
+	if got, err := s.Revision(ctx); err != nil || got != 1 {
+		t.Fatalf("Revision = %d, %v; want 1", got, err)
+	}
+	ran := false
+	if _, err := s.Apply(ctx, audit.LocalDevice, 0, "test.add", "b", func(*sql.Tx) (proto.Message, error) {
+		ran = true
+		return nil, nil
+	}); !errors.Is(err, ErrConflict) || ran {
+		t.Fatalf("Apply on a stale revision: %v, ran %v; want ErrConflict before the change", err, ran)
+	}
+	boom := errors.New("boom")
+	if _, err := s.Apply(ctx, audit.LocalDevice, 1, "test.add", "c", func(tx *sql.Tx) (proto.Message, error) {
+		if err := write(tx, "c"); err != nil {
+			return nil, err
+		}
+		return nil, boom
+	}); !errors.Is(err, boom) {
+		t.Fatalf("Apply with a failing change: %v; want boom", err)
+	}
+	if revs, audits := counts(t, db); revs != 1 || audits != 1 {
+		t.Fatalf("rows = %d revisions, %d audits; want 1, 1", revs, audits)
+	}
+	var n int
+	if err := db.WithTx(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM settings WHERE key = 'c'").Scan(&n)
+	}); err != nil || n != 0 {
+		t.Fatalf("the failed change's row: %d, %v; want rolled back", n, err)
+	}
+	// A change without a diff stores an empty one.
+	if rev, err := s.Apply(ctx, audit.LocalDevice, 1, "test.none", "d", func(*sql.Tx) (proto.Message, error) { return nil, nil }); err != nil || rev != 2 {
+		t.Fatalf("Apply without a diff: %d, %v; want 2", rev, err)
+	}
+}
