@@ -52,6 +52,9 @@ type Deps struct {
 	// OnHealth, when set, is told each camera's new health, and nil when
 	// the camera is removed.
 	OnHealth func(cameraID string, h *hubv1.CameraHealth)
+	// OnStreamsChanged, when set, is called after a change that may change
+	// StreamSources: a camera added, updated, probed or removed.
+	OnStreamsChanged func()
 }
 
 // Service adds, checks and changes the hub's cameras (F2, §8.2). A camera's
@@ -300,6 +303,7 @@ func (s *Service) Add(ctx context.Context, actor string, req *hubv1.AddCameraReq
 		return nil, 0, err
 	}
 	s.d.Log.LogAttrs(ctx, slog.LevelInfo, "camera added", slog.String("camera_id", c.ID), slog.String("source", c.Source))
+	s.streamsChanged()
 	return s.toProto(c), rev, nil
 }
 
@@ -433,6 +437,7 @@ func (s *Service) Update(ctx context.Context, actor string, req *hubv1.UpdateCam
 		return nil, 0, err
 	}
 	s.forgetHead(id)
+	s.streamsChanged()
 	return s.toProto(c), rev, nil
 }
 
@@ -480,6 +485,7 @@ func (s *Service) Remove(ctx context.Context, actor, id string, expected uint64)
 	if s.d.OnHealth != nil {
 		s.d.OnHealth(id, nil)
 	}
+	s.streamsChanged()
 	return rev, nil
 }
 

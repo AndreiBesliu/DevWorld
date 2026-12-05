@@ -277,3 +277,30 @@ func (r *rtspServer) publish(ss *rtspSession) {
 		}
 	}
 }
+
+// RTSPConns is how many connections hold a stream (DESCRIBE until close).
+func (s *Sim) RTSPConns() int {
+	if s.rtsp == nil {
+		return 0
+	}
+	s.rtsp.mu.Lock()
+	defer s.rtsp.mu.Unlock()
+	return len(s.rtsp.sessions)
+}
+
+// RTSPDrop closes every RTSP connection, as a camera that reboots or loses
+// its link does.
+func (s *Sim) RTSPDrop() {
+	if s.rtsp == nil {
+		return
+	}
+	s.rtsp.mu.Lock()
+	conns := make([]*gortsplib.ServerConn, 0, len(s.rtsp.sessions))
+	for c := range s.rtsp.sessions {
+		conns = append(conns, c)
+	}
+	s.rtsp.mu.Unlock()
+	for _, c := range conns {
+		c.Close()
+	}
+}
