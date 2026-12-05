@@ -276,4 +276,16 @@ Tot nu se vede nimic în aplicație: ecranele vin în F1-06, iar aplicația de W
 
 ## Abateri de la plan, în timpul execuției
 
-(goală până la execuție)
+- **Task 2.** `Identity` expune constructorii de transcript (`LanIDTranscript`, `AnswerTranscript`, `HelloTranscript`, `ClaimTranscript`) și un singur `Sign`, în locul câte unei metode `Sign...` pe fiecare transcript. Nu există fixture P1363 din WebCrypto în `contract/testdata/`: testul semnează în Go în formatul `r‖s` și verifică faptul că DER e refuzat.
+- **Task 3.** ACL-ul pe `ticket.txt` (Windows) stă în `pairing`, nu în `datadir`. `PairingResult` poartă `Grant`-ul proprietarului.
+- **Task 1/9.** `GetIdentityResponse` are în plus `signature_no_spki`, semnătura fără SPKI pentru clienții care nu pot citi certificatul (§11.5 modul 1).
+- **Task 4.** `live.Stream` dă GOP-ul și un canal (`Subscribe`), nu callback-uri. Testul abonatului lent e la nivelul GOP-ului (`gop_test.go`).
+- **Task 5.** `Authorize` din punte primește și contextul apelului (ca să găsească sesiunea).
+- **Task 6.** Evenimentele live vin prin `Session.Watch()`, nu printr-un `Events()`.
+- **Task 7.** `Hello` și `Grant` stau în `session`; `Authorize` (harta permisiunilor) stă în `rpc`.
+- **Task 8.** Oprirea PTZ la închiderea sesiunii e `cameras.Service.StopAll(sessionID)` (peste `Mover.StopOwned`): oprește doar mișcarea armată pornită de acea sesiune. `Session.SetView` întoarce și camerele care încep să fie afișate, pentru `live.view` din audit.
+- **Task 9.** Handler-ul `LanService` stă în `rpc/lan_service.go` (`rpc.NewLan`), ca să folosească aceleași interceptoare (validare, `ErrorInfo`); `lanapi` are ascultătorul, certificatul, gărzile, pagina `/pair` și mDNS. `PairDevice` pe un hub cu proprietar dă `failed_precondition` înainte de a verifica biletul. Răspunzătorul mDNS e scris peste `x/net/dns/dnsmessage`, fără dependență nouă (orice dependență nouă a hub-ului schimbă `go.mod`-ul fork-ului MediaMTX). Certificatul se reemite cu aceeași cheie când se schimbă adresele.
+- **Task 10.** Pe Docker, biletul merge la stderr (logul containerului) între două linii de marcaj, prin `pairing.Deps.OnTicket`; nu există încă un `logging.OwnerNotice`. Testul de porturi rulează doar pe Linux (`/proc/net`); varianta Windows (`GetExtendedTcpTable`) rămâne pentru F1-07, odată cu instalarea serviciului.
+- **Pion.** Versiunile Pion din hub sunt fixate la cele ale fork-ului MediaMTX (webrtc v4.2.20, ice v4.4.2, interceptor v0.1.48, rtcp v1.2.17): fork-ul cere modulul hub, iar un Pion mai nou îl muta pe `pion/transport/v5`, cu care nu compilează. În workspace, `go.work` alege tot v4.2.22 (cerut de spike-ul video), deci codul hub-ului compilează cu ambele.
+- **mDNS pentru ICE.** Rezolvarea candidaților `.local` (`MDNS` în `session`) leagă portul 5353 per PeerConnection, fără reutilizarea adresei, deci nu coexistă cu răspunzătorul `lanapi`. Conexiunea merge oricum prin candidații peer-reflexivi; repararea (un `transport.Net` cu `SO_REUSEADDR`) cere aceeași versiune Pion în workspace și în modul, deci rămâne pentru când se aliniază versiunile.
+
