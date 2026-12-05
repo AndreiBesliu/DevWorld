@@ -162,17 +162,19 @@ func New(cfg Config) *Sim {
 		s.encoders[p] = cfg.Encoders[p].withDefaults(def)
 	}
 	s.endpoint = uuidLike()
+	// The RTSP server first, which the device service names; the
+	// responder last, which names the device service.
 	if cfg.RTSP != nil {
 		if err := s.startRTSP(); err != nil {
 			panic("onviftest: RTSP server: " + err.Error())
 		}
 	}
+	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	if cfg.Discovery {
 		if err := s.startDiscovery(); err != nil {
 			panic("onviftest: WS-Discovery responder: " + err.Error())
 		}
 	}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
 

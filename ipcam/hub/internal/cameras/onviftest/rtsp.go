@@ -12,10 +12,12 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
+	"github.com/pion/rtp"
 )
 
 // RTSP is a simulated camera's RTSP server: a stream per profile, at
-// /Profile_1 and /Profile_2, made from the profile's encoder configuration
+// /Profile_1 and /Profile_2, H.264 (h264.go) or H.265 (h265.go), made from
+// the profile's encoder configuration
 // as it is when a session starts (so a SetVideoEncoderConfiguration shows
 // in the next session). It takes the camera's account, by HTTP basic or
 // digest, when Config.User is set.
@@ -26,6 +28,8 @@ type RTSP struct {
 	// a SETUP gets 453 Not Enough Bandwidth (CAMERA_SESSION_LIMIT). 0 is
 	// no limit.
 	MaxSessions int
+	// NoMedia takes PLAY and then sends no packet.
+	NoMedia bool
 }
 
 // rtspServer serves the camera's streams.
@@ -127,16 +131,23 @@ func (r *rtspServer) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) (*bas
 	}
 	e := r.sim.Encoder(profile)
 	bFrames := r.sim.cfg.RTSP.BFrames
-	sps, pps := makeSPS(e, bFrames), makePPS()
-	medi := &description.Media{Type: description.MediaTypeVideo, Formats: []format.Format{
-		&format.H264{PayloadTyp: 96, PacketizationMode: 1, SPS: sps, PPS: pps},
-	}}
+	var forma format.Format
+	var frames []frame
+	if e.Codec == "H265" {
+		forma = &format.H265{PayloadTyp: 96, VPS: h265VPS, SPS: h265SPS, PPS: h265PPS}
+		frames = gop265(e)
+	} else {
+		sps, pps := makeSPS(e, bFrames), makePPS()
+		forma = &format.H264{PayloadTyp: 96, PacketizationMode: 1, SPS: sps, PPS: pps}
+		frames = gop(e, bFrames, sps, pps)
+	}
+	medi := &description.Media{Type: description.MediaTypeVideo, Formats: []format.Format{forma}}
 	stream := &gortsplib.ServerStream{Server: r.server, Desc: &description.Session{Medias: []*description.Media{medi}}}
 	if err := stream.Initialize(); err != nil {
 		return &base.Response{StatusCode: base.StatusInternalServerError}, nil, err
 	}
 	sctx, cancel := context.WithCancel(context.Background())
-	ss := &rtspSession{stream: stream, medi: medi, encoder: e, frames: gop(e, bFrames, sps, pps), ctx: sctx,
+	ss := &rtspSession{stream: stream, medi: medi, encoder: e, frames: frames, ctx: sctx,
 		stop: func() { cancel(); stream.Close() }}
 	r.mu.Lock()
 	if old := r.sessions[ctx.Conn]; old != nil {
@@ -177,6 +188,9 @@ func (r *rtspServer) OnPlay(ctx *gortsplib.ServerHandlerOnPlayCtx) (*base.Respon
 	if ss == nil {
 		return &base.Response{StatusCode: base.StatusBadRequest}, errors.New("PLAY before DESCRIBE")
 	}
+	if r.sim.cfg.RTSP.NoMedia {
+		return &base.Response{StatusCode: base.StatusOK}, nil
+	}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -188,8 +202,21 @@ func (r *rtspServer) OnPlay(ctx *gortsplib.ServerHandlerOnPlayCtx) (*base.Respon
 // publish writes the session's GOP in a loop, each frame when it is due in
 // decode order, with its presentation time as the RTP timestamp.
 func (r *rtspServer) publish(ss *rtspSession) {
-	enc, err := ss.medi.Formats[0].(*format.H264).CreateEncoder()
-	if err != nil {
+	var encode func([][]byte) ([]*rtp.Packet, error)
+	switch f := ss.medi.Formats[0].(type) {
+	case *format.H264:
+		enc, err := f.CreateEncoder()
+		if err != nil {
+			return
+		}
+		encode = enc.Encode
+	case *format.H265:
+		enc, err := f.CreateEncoder()
+		if err != nil {
+			return
+		}
+		encode = enc.Encode
+	default:
 		return
 	}
 	fps := max(ss.encoder.FPS, 1)
@@ -210,7 +237,7 @@ func (r *rtspServer) publish(ss *rtspSession) {
 		}
 		f := ss.frames[i%n]
 		pts := (i/n)*n + f.pts
-		pkts, err := enc.Encode(f.nalus)
+		pkts, err := encode(f.nalus)
 		if err != nil {
 			return
 		}
