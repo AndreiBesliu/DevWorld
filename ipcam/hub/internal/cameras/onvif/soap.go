@@ -22,15 +22,13 @@ const (
 	nsTRT  = "http://www.onvif.org/ver10/media/wsdl"
 	// NsTEV is the events service's namespace.
 	NsTEV  = "http://www.onvif.org/ver10/events/wsdl"
+	nsTPTZ = "http://www.onvif.org/ver20/ptz/wsdl"
 	nsWSNT = "http://docs.oasis-open.org/wsn/b-2"
 	nsWSA  = "http://www.w3.org/2005/08/addressing"
 	nsTT   = "http://www.onvif.org/ver10/schema"
 	nsWSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
 	nsWSU  = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
 )
-
-// maxResponse bounds a response body that the client reads.
-const maxResponse = 4 << 20
 
 // The errors of a call. None names an address, a URL or a credential.
 var (
@@ -52,6 +50,11 @@ var (
 	ErrGone = errors.New("onvif: the subscription is unknown to the camera")
 	// ErrFault is any other SOAP fault.
 	ErrFault = errors.New("onvif: SOAP fault")
+	// ErrNotSupported is an ActionNotSupported fault: the camera does not
+	// have the operation. It is an ErrFault too.
+	ErrNotSupported = fmt.Errorf("%w: the camera does not support the action", ErrFault)
+	// ErrBadReply is a reply over maxResponse (limits.go), cut there.
+	ErrBadReply = errors.New("onvif: the camera's reply is too large")
 )
 
 // The reasons of Reason.
@@ -110,7 +113,7 @@ func envelope(header, body string) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>`)
 	b.WriteString(`<s:Envelope xmlns:s="` + nsSOAP + `" xmlns:tds="` + nsTDS + `" xmlns:trt="` + nsTRT +
-		`" xmlns:tev="` + NsTEV + `" xmlns:wsnt="` + nsWSNT + `" xmlns:wsa="` + nsWSA + `" xmlns:tt="` + nsTT + `">`)
+		`" xmlns:tev="` + NsTEV + `" xmlns:tptz="` + nsTPTZ + `" xmlns:wsnt="` + nsWSNT + `" xmlns:wsa="` + nsWSA + `" xmlns:tt="` + nsTT + `">`)
 	if header != "" {
 		b.WriteString("<s:Header>" + header + "</s:Header>")
 	}
@@ -158,6 +161,8 @@ func (f *soapFault) err() error {
 	case strings.Contains(codes, "ResourceUnknown"), strings.Contains(codes, "InvalidPullPoint"),
 		strings.Contains(codes, "UnableToDestroySubscription"), strings.Contains(codes, "SubscriptionNotExist"):
 		return ErrGone
+	case strings.Contains(codes, "ActionNotSupported"):
+		return ErrNotSupported
 	}
 	return ErrFault
 }
@@ -208,34 +213,43 @@ func post(ctx context.Context, client *http.Client, endpoint, action string, bod
 		return soapResult{}, transportError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return soapResult{}, transportError(ctx, err)
 	}
-	res := soapResult{status: resp.StatusCode, header: resp.Header}
+	if len(raw) > maxResponse {
+		return soapResult{}, ErrBadReply
+	}
+	return decodeReply(resp.StatusCode, resp.Header, raw, out), nil
+}
+
+// decodeReply decodes a response's body, raw, into out (when not nil): a
+// fault's error, or an error for a body that is not SOAP or does not decode.
+func decodeReply(status int, header http.Header, raw []byte, out any) soapResult {
+	res := soapResult{status: status, header: header}
 	var env responseEnvelope
 	if xml.Unmarshal(raw, &env) != nil {
-		if resp.StatusCode/100 == 2 {
+		if status/100 == 2 {
 			res.err = fmt.Errorf("%w: the response is not SOAP", ErrUnreachable)
 		} else {
-			res.err = fmt.Errorf("%w: HTTP %d", ErrUnreachable, resp.StatusCode)
+			res.err = fmt.Errorf("%w: HTTP %d", ErrUnreachable, status)
 		}
-		return res, nil
+		return res
 	}
 	if env.Body.Fault != nil {
 		res.err = env.Body.Fault.err()
-		return res, nil
+		return res
 	}
-	if resp.StatusCode/100 != 2 {
-		res.err = fmt.Errorf("%w: HTTP %d", ErrUnreachable, resp.StatusCode)
-		return res, nil
+	if status/100 != 2 {
+		res.err = fmt.Errorf("%w: HTTP %d", ErrUnreachable, status)
+		return res
 	}
 	if out != nil {
 		if err := xml.Unmarshal(env.Body.Inner, out); err != nil {
 			res.err = fmt.Errorf("%w: the response does not decode", ErrUnreachable)
 		}
 	}
-	return res, nil
+	return res
 }
 
 // rebase is service, an XAddr that the camera returned, on the scheme, host

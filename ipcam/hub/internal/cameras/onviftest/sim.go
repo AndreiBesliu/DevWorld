@@ -1,6 +1,7 @@
-// Package onviftest is a simulated ONVIF camera for the events package's
-// tests and ipcam-hub diag onvif's: an httptest server with a device, media
-// and events service, PullPoint subscriptions that expire at their term
+// Package onviftest is a simulated ONVIF camera for the camera packages'
+// tests and ipcam-hub diag onvif's: an httptest server with a device, media,
+// events and (optionally) PTZ service, encoder configurations that can be
+// read and set, PullPoint subscriptions that expire at their term
 // (MaxPullPoints, 5 by default), and modes that renew, fall silent, expire
 // every subscription, skew the camera's clock or take HTTP digest only. It
 // records the login method of every request.
@@ -77,6 +78,15 @@ type Config struct {
 	// SnapshotURI the snapshot URI of both.
 	StreamURIs  map[string]string
 	SnapshotURI string
+	// PTZ is the camera's PTZ head; nil for a fixed camera, whose PTZ
+	// requests get ActionNotSupported.
+	PTZ *PTZ
+	// Encoders are the profiles' encoder configurations at start, by
+	// MainProfile and SubProfile; a zero field takes defaultEncoders'.
+	Encoders map[string]Encoder
+	// ProfileLocked refuses every SetVideoEncoderConfiguration with
+	// ActionNotSupported.
+	ProfileLocked bool
 }
 
 // Request is a request the camera received: its operation, the login method
@@ -116,6 +126,10 @@ type Sim struct {
 	nonces    map[string]bool
 	renewGaps []time.Duration
 	closeOnce sync.Once
+
+	encoders    map[string]Encoder
+	encoderSets int
+	ptz         ptzState
 }
 
 // pullSub is a subscription: its term's end on the camera's clock, the
@@ -132,7 +146,11 @@ func New(cfg Config) *Sim {
 	if cfg.MaxPullPoints <= 0 {
 		cfg.MaxPullPoints = 5
 	}
-	s := &Sim{cfg: cfg, done: make(chan struct{}), subs: map[int]*pullSub{}, nonces: map[string]bool{}}
+	s := &Sim{cfg: cfg, done: make(chan struct{}), subs: map[int]*pullSub{}, nonces: map[string]bool{},
+		encoders: map[string]Encoder{}, ptz: ptzState{moveStart: time.Now()}}
+	for p, def := range defaultEncoders {
+		s.encoders[p] = cfg.Encoders[p].withDefaults(def)
+	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -430,13 +448,18 @@ func (s *Sim) dispatch(w http.ResponseWriter, r *http.Request, op string, body [
 			`<tt:Events><tt:XAddr>`+base+eventsPath+`</tt:XAddr><tt:WSSubscriptionPolicySupport>false</tt:WSSubscriptionPolicySupport>`+
 			`<tt:WSPullPointSupport>`+strconv.FormatBool(!s.cfg.NoPullPoint)+`</tt:WSPullPointSupport>`+
 			`<tt:WSPausableSubscriptionManagerInterfaceSupport>false</tt:WSPausableSubscriptionManagerInterfaceSupport></tt:Events>`+
-			`<tt:Media><tt:XAddr>`+base+mediaPath+`</tt:XAddr></tt:Media></tds:Capabilities></tds:GetCapabilitiesResponse>`)
+			`<tt:Media><tt:XAddr>`+base+mediaPath+`</tt:XAddr></tt:Media>`+s.ptzCapability(base)+
+			`</tds:Capabilities></tds:GetCapabilitiesResponse>`)
 	case "GetServiceCapabilities":
 		reply(w, `<tev:GetServiceCapabilitiesResponse><tev:Capabilities WSPullPointSupport="`+
 			strconv.FormatBool(!s.cfg.NoPullPoint)+`" MaxPullPoints="`+strconv.Itoa(s.cfg.MaxPullPoints)+
 			`"/></tev:GetServiceCapabilitiesResponse>`)
 	case "GetProfiles":
-		reply(w, `<trt:GetProfilesResponse>`+profile("Profile_1", 1920, 1080)+profile("Profile_2", 640, 360)+`</trt:GetProfilesResponse>`)
+		reply(w, s.profilesXML())
+	case "GetVideoEncoderConfigurationOptions":
+		s.encoderOptions(w, body)
+	case "SetVideoEncoderConfiguration":
+		s.setEncoder(w, body)
 	case "GetStreamUri":
 		reply(w, `<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>`+esc(s.cfg.StreamURIs[roleOf(body)])+
 			`</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`)
@@ -452,15 +475,18 @@ func (s *Sim) dispatch(w http.ResponseWriter, r *http.Request, op string, body [
 	case "Unsubscribe":
 		s.unsubscribe(w, r)
 	default:
-		fault(w, http.StatusBadRequest, "s:Sender", "ter:ActionNotSupported")
+		if !s.dispatchPTZ(w, op, body) {
+			fault(w, http.StatusBadRequest, "s:Sender", "ter:ActionNotSupported")
+		}
 	}
 }
 
-// profile is a GetProfiles profile.
-func profile(token string, width, height int) string {
-	return fmt.Sprintf(`<trt:Profiles token="%s" fixed="true"><tt:Name>%s</tt:Name><tt:VideoEncoderConfiguration token="enc-%s">`+
-		`<tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>%d</tt:Width><tt:Height>%d</tt:Height></tt:Resolution>`+
-		`</tt:VideoEncoderConfiguration></trt:Profiles>`, token, token, token, width, height)
+// ptzCapability is GetCapabilities' PTZ element, "" on a fixed camera.
+func (s *Sim) ptzCapability(base string) string {
+	if s.cfg.PTZ == nil {
+		return ""
+	}
+	return `<tt:PTZ><tt:XAddr>` + base + ptzPath + `</tt:XAddr></tt:PTZ>`
 }
 
 // roleOf is the profile role, "main" or "sub", of a media request's token.
@@ -469,7 +495,7 @@ func roleOf(body []byte) string {
 		Token string `xml:"ProfileToken"`
 	}
 	_ = xml.Unmarshal(body, &req)
-	if req.Token == "Profile_2" {
+	if req.Token == SubProfile {
 		return "sub"
 	}
 	return "main"
@@ -667,6 +693,7 @@ var namespaces = map[string]string{
 	"tds":     "http://www.onvif.org/ver10/device/wsdl",
 	"trt":     "http://www.onvif.org/ver10/media/wsdl",
 	"tev":     "http://www.onvif.org/ver10/events/wsdl",
+	"tptz":    "http://www.onvif.org/ver20/ptz/wsdl",
 	"tt":      "http://www.onvif.org/ver10/schema",
 	"wsnt":    "http://docs.oasis-open.org/wsn/b-2",
 	"wsntw":   "http://docs.oasis-open.org/wsn/bw-2",

@@ -14,7 +14,7 @@ type Options struct {
 	HTTP *http.Client
 	// Clock is the hub's clock; time.Now by default.
 	Clock func() time.Time
-	// CallTimeout is the time a request gets to answer (20 s).
+	// CallTimeout is the time a request gets to answer (10 s).
 	CallTimeout time.Duration
 	// AuthPause is the pause after 3 refused logins (60 s, §8.2).
 	AuthPause time.Duration
@@ -29,7 +29,7 @@ func (o Options) withDefaults() Options {
 		o.Clock = time.Now
 	}
 	if o.CallTimeout <= 0 {
-		o.CallTimeout = 20 * time.Second
+		o.CallTimeout = defaultCallTimeout
 	}
 	if o.AuthPause <= 0 {
 		o.AuthPause = 60 * time.Second

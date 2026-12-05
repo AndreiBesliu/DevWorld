@@ -32,8 +32,8 @@ type ProbeResult struct {
 // services are the XAddrs of a camera's services, rebased on the device
 // XAddr: "" for a service the camera does not have.
 type services struct {
-	events, media string
-	pullPoint     bool
+	events, media, ptz string
+	pullPoint          bool
 }
 
 // withTimeout is ctx bounded by the client's call timeout.
@@ -78,16 +78,32 @@ func (c *client) syncClock(ctx context.Context) error {
 	return nil
 }
 
-// deviceInformation is GetDeviceInformation's manufacturer and model. The
-// response's serial number is decoded with them and dropped here.
-func (c *client) deviceInformation(ctx context.Context) (brand, model string, err error) {
+// DeviceInfo is what GetDeviceInformation says of a camera, without its
+// serial number and hardware id, which the hub never keeps.
+type DeviceInfo struct {
+	Manufacturer, Model, Firmware string
+}
+
+// deviceInfo is GetDeviceInformation's manufacturer, model and firmware.
+// The response's serial number is decoded with them and dropped here.
+func (c *client) deviceInfo(ctx context.Context) (DeviceInfo, error) {
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
 	var resp device.GetDeviceInformationResponse
 	if err := c.call(ctx, c.cam.XAddr, actionGetDeviceInformation, "", `<tds:GetDeviceInformation/>`, &resp); err != nil {
-		return "", "", err
+		return DeviceInfo{}, err
 	}
-	return strings.TrimSpace(resp.Manufacturer), strings.TrimSpace(resp.Model), nil
+	return DeviceInfo{
+		Manufacturer: strings.TrimSpace(resp.Manufacturer),
+		Model:        strings.TrimSpace(resp.Model),
+		Firmware:     strings.TrimSpace(resp.FirmwareVersion),
+	}, nil
+}
+
+// deviceInformation is GetDeviceInformation's manufacturer and model.
+func (c *client) deviceInformation(ctx context.Context) (brand, model string, err error) {
+	info, err := c.deviceInfo(ctx)
+	return info.Manufacturer, info.Model, err
 }
 
 // services reads the XAddrs of the camera's events and media services
@@ -106,6 +122,7 @@ func (c *client) services(ctx context.Context) (services, error) {
 	s := services{
 		events:    rebase(string(caps.Events.XAddr), c.cam.XAddr),
 		media:     rebase(string(caps.Media.XAddr), c.cam.XAddr),
+		ptz:       rebase(string(caps.PTZ.XAddr), c.cam.XAddr),
 		pullPoint: bool(caps.Events.WSPullPointSupport),
 	}
 	if s.events != "" && !s.pullPoint {
