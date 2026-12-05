@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package ipcam.common.v1;
+
+// ProtocolInfo is what each side announces about itself (spec 7.3, CTR-06).
+message ProtocolInfo {
+  // "hub", "cloud", "app-web", "app-android", "app-ios", "app-windows".
+  string component = 1;
+  // Semver of the build.
+  string build_version = 2;
+  // Raised by one on each release that changes the contract.
+  uint32 api_level = 3;
+  uint32 min_peer_api_level = 4;
+  // Optional features, e.g. "ptz.v1", "playback.hls.v1".
+  repeated string features = 5;
+}

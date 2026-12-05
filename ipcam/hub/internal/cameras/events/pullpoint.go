@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/kerberos-io/onvif/event"
+
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 )
 
 // The PullPoint's actions (ONVIF Core §9.1, WS-BaseNotification).
 const (
-	actionCreatePullPoint = nsTEV + "/EventPortType/CreatePullPointSubscriptionRequest"
-	actionPullMessages    = nsTEV + "/PullPointSubscription/PullMessagesRequest"
+	actionCreatePullPoint = onvif.NsTEV + "/EventPortType/CreatePullPointSubscriptionRequest"
+	actionPullMessages    = onvif.NsTEV + "/PullPointSubscription/PullMessagesRequest"
 	actionRenew           = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/RenewRequest"
 	actionUnsubscribe     = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeRequest"
 )
@@ -50,23 +52,23 @@ func xsdDuration(d time.Duration) string {
 // header is the WS-Addressing header of a request to the PullPoint: its
 // action, its address and the reference parameters.
 func (p *pullPoint) header(action string) string {
-	return `<wsa:Action>` + action + `</wsa:Action><wsa:To>` + escapeText(p.addr) + `</wsa:To>` + p.refParams
+	return `<wsa:Action>` + action + `</wsa:Action><wsa:To>` + onvif.EscapeText(p.addr) + `</wsa:To>` + p.refParams
 }
 
 // createPullPoint creates a PullPoint subscription on the events service
 // with a term of term.
 func (c *client) createPullPoint(ctx context.Context, events string, term time.Duration) (*pullPoint, error) {
-	ctx, cancel := c.withTimeout(ctx)
+	ctx, cancel := c.WithTimeout(ctx)
 	defer cancel()
 	var resp createResponse
 	body := `<tev:CreatePullPointSubscription><tev:InitialTerminationTime>` + xsdDuration(term) +
 		`</tev:InitialTerminationTime></tev:CreatePullPointSubscription>`
-	if err := c.call(ctx, events, actionCreatePullPoint, "", body, &resp); err != nil {
+	if err := c.Call(ctx, events, actionCreatePullPoint, "", body, &resp); err != nil {
 		return nil, err
 	}
-	addr := rebase(resp.Ref.Address, c.cam.XAddr)
+	addr := c.Rebase(resp.Ref.Address)
 	if addr == "" {
-		return nil, ErrNoPullPoint
+		return nil, onvif.ErrNoPullPoint
 	}
 	return &pullPoint{addr: addr, refParams: strings.TrimSpace(resp.Ref.RefParams.Inner)}, nil
 }
@@ -75,12 +77,12 @@ func (c *client) createPullPoint(ctx context.Context, events string, term time.D
 // none when the camera's timeout passed without one. The request's own
 // deadline is wait plus the client's call timeout.
 func (c *client) pull(ctx context.Context, p *pullPoint, wait time.Duration) ([]eventMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx, wait+c.opts.callTimeout())
+	ctx, cancel := context.WithTimeout(ctx, wait+c.CallTimeout())
 	defer cancel()
 	var resp event.PullMessagesResponse
 	body := `<tev:PullMessages><tev:Timeout>` + xsdDuration(wait) + `</tev:Timeout><tev:MessageLimit>` +
 		strconv.Itoa(pullMessageLimit) + `</tev:MessageLimit></tev:PullMessages>`
-	if err := c.call(ctx, p.addr, actionPullMessages, p.header(actionPullMessages), body, &resp); err != nil {
+	if err := c.Call(ctx, p.addr, actionPullMessages, p.header(actionPullMessages), body, &resp); err != nil {
 		return nil, err
 	}
 	return resp.NotificationMessage, nil
@@ -88,18 +90,18 @@ func (c *client) pull(ctx context.Context, p *pullPoint, wait time.Duration) ([]
 
 // renew extends the subscription's term to term from now.
 func (c *client) renew(ctx context.Context, p *pullPoint, term time.Duration) error {
-	ctx, cancel := c.withTimeout(ctx)
+	ctx, cancel := c.WithTimeout(ctx)
 	defer cancel()
 	var resp event.RenewResponse
 	body := `<wsnt:Renew><wsnt:TerminationTime>` + xsdDuration(term) + `</wsnt:TerminationTime></wsnt:Renew>`
-	return c.call(ctx, p.addr, actionRenew, p.header(actionRenew), body, &resp)
+	return c.Call(ctx, p.addr, actionRenew, p.header(actionRenew), body, &resp)
 }
 
 // unsubscribe ends the subscription.
 func (c *client) unsubscribe(ctx context.Context, p *pullPoint) error {
-	ctx, cancel := c.withTimeout(ctx)
+	ctx, cancel := c.WithTimeout(ctx)
 	defer cancel()
-	return c.call(ctx, p.addr, actionUnsubscribe, p.header(actionUnsubscribe), `<wsnt:Unsubscribe/>`, nil)
+	return c.Call(ctx, p.addr, actionUnsubscribe, p.header(actionUnsubscribe), `<wsnt:Unsubscribe/>`, nil)
 }
 
 // motionItems are the data items whose true value is motion: IsMotion of

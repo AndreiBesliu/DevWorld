@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events/onviftest"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest"
 )
 
 // The tests run the subscription's minutes as fractions of a second: one
@@ -35,9 +36,20 @@ func fastOptions() Options {
 	}
 }
 
+// sentinelCamera is a camera whose address, user and password are sentinels
+// assembled at run time (P46).
+func sentinelCamera() onvif.CameraRef {
+	return onvif.CameraRef{
+		ID:    "real-1",
+		XAddr: "http://192.0.2.77:8000/onvif/device_service",
+		User:  "SENT" + "INEL-user",
+		Pass:  "SENT" + "INEL-pass",
+	}
+}
+
 // newSim starts a simulated camera with the sentinel credentials, and the
 // camera that reaches it.
-func newSim(t *testing.T, cfg onviftest.Config) (*onviftest.Sim, CameraRef) {
+func newSim(t *testing.T, cfg onviftest.Config) (*onviftest.Sim, onvif.CameraRef) {
 	t.Helper()
 	cam := sentinelCamera()
 	cfg.User, cfg.Pass = cam.User, cam.Pass
@@ -62,18 +74,8 @@ func closedXAddr(t *testing.T) string {
 	return "http://" + addr + "/onvif/device_service"
 }
 
-// hostPort is the host:port of rawURL.
-func hostPort(t *testing.T, rawURL string) string {
-	t.Helper()
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Host
-}
-
 // subscribe subscribes to cam, and closes the subscription at the test's end.
-func subscribe(t *testing.T, cam CameraRef, opts Options) Subscription {
+func subscribe(t *testing.T, cam onvif.CameraRef, opts Options) Subscription {
 	t.Helper()
 	sub, err := Subscribe(t.Context(), cam, opts)
 	if err != nil {
@@ -104,9 +106,9 @@ const schedulingSlack = minute / 20
 
 // faultProxy is a camera in front of sim: answer gives the reply to a
 // request whose body it matches (status and body; ok false forwards it).
-func faultProxy(t *testing.T, sim *onviftest.Sim, cam CameraRef,
+func faultProxy(t *testing.T, sim *onviftest.Sim, cam onvif.CameraRef,
 	answer func(body string) (status int, reply string, ok bool),
-) CameraRef {
+) onvif.CameraRef {
 	t.Helper()
 	target, err := url.Parse(sim.XAddr())
 	if err != nil {
@@ -334,31 +336,13 @@ func TestEvents_SubscribeFailedReasons(t *testing.T) {
 	closed := cam
 	closed.XAddr = closedXAddr(t)
 	for _, tc := range []struct {
-		cam  CameraRef
+		cam  onvif.CameraRef
 		want string
-	}{{wrong, ReasonAuth}, {noPP, ReasonNoPullPoint}, {closed, ReasonOnvifPort}} {
+	}{{wrong, onvif.ReasonAuth}, {noPP, onvif.ReasonNoPullPoint}, {closed, onvif.ReasonOnvifPort}} {
 		_, err := Subscribe(t.Context(), tc.cam, fastOptions())
-		if got := Reason(err); got != tc.want {
-			t.Errorf("Reason(%v) = %q; want %q", err, got, tc.want)
+		if got := onvif.Reason(err); got != tc.want {
+			t.Errorf("onvif.Reason(%v) = %q; want %q", err, got, tc.want)
 		}
-	}
-}
-
-// TestEvents_StreamAndSnapshotURI: the media calls pick the sub profile by
-// its resolution, and return the camera's URIs as they are.
-func TestEvents_StreamAndSnapshotURI(t *testing.T) {
-	_, cam := newSim(t, onviftest.Config{
-		StreamURIs:  map[string]string{"main": "rtsp://cam/main", "sub": "rtsp://cam/sub"},
-		SnapshotURI: "http://cam/snap.jpg",
-	})
-	for profile, want := range map[string]string{"sub": "rtsp://cam/sub", "main": "rtsp://cam/main"} {
-		got, err := StreamURI(t.Context(), cam, profile, fastOptions())
-		if err != nil || got != want {
-			t.Errorf("StreamURI(%s) = %q, %v; want %q", profile, got, err, want)
-		}
-	}
-	if got, err := SnapshotURI(t.Context(), cam, "sub", fastOptions()); err != nil || got != "http://cam/snap.jpg" {
-		t.Errorf("SnapshotURI = %q, %v", got, err)
 	}
 }
 

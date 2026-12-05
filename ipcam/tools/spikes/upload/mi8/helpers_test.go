@@ -284,7 +284,7 @@ func startSim(t *testing.T, user, pass string, extra []string, cams ...string) *
 		args = append(args, "-cam", c)
 	}
 	args = append(args, extra...)
-	cmd := exec.Command(binary(t, "onvifsim", "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events/onviftest/cmd/onvifsim"), args...) //nolint:gosec // the test's own build
+	cmd := exec.Command(binary(t, "onvifsim", "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest/cmd/onvifsim"), args...) //nolint:gosec // the test's own build
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

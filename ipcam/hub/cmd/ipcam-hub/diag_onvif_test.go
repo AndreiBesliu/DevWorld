@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	onvif "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events/onviftest"
+	onvifevents "github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest"
 )
 
 // onvifTestCamera is a simulated camera with sentinel credentials and
@@ -50,7 +51,7 @@ func cameraLine(t *testing.T, id, xaddr, user, pass string) string {
 func fastOnvif(t *testing.T) {
 	t.Helper()
 	saved := onvifOptions
-	onvifOptions = onvif.Options{Term: 2 * time.Second, RenewAt: 1600 * time.Millisecond,
+	onvifOptions = onvifevents.Options{Term: 2 * time.Second, RenewAt: 1600 * time.Millisecond,
 		UnhealthyAfter: 300 * time.Millisecond, LostAfter: 1500 * time.Millisecond, AuthPause: 300 * time.Millisecond}
 	t.Cleanup(func() { onvifOptions = saved })
 }

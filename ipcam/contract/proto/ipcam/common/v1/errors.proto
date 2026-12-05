@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package ipcam.common.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+// ErrorInfo is the detail of every Connect error (spec 7.7, T06). Servers
+// send no text for the user: the client shows the translation of reason.
+message ErrorInfo {
+  // Stable and machine-read.
+  ErrorReason reason = 1;
+  // UUIDv7; appears in the logs of every party.
+  string correlation_id = 2 [(buf.validate.field).string.uuid = true];
+  // Only for errors that may be retried.
+  google.protobuf.Duration retry_after = 3;
+  // Values for the translated message, e.g. "camera_id".
+  map<string, string> params = 4;
+}
+
+// ErrorReason ranges per domain: 100 session, 1000 cameras, 2000 storage,
+// 3000 keys, 4000 hub and pairing, 5000 entitlements (spec 7.7).
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  ERROR_REASON_PROTOCOL_TOO_OLD = 100;
+  ERROR_REASON_DEVICE_NOT_TRUSTED = 101;
+  ERROR_REASON_PERMISSION_NOT_GRANTED = 102;
+  ERROR_REASON_CAMERA_UNREACHABLE = 1000;
+  ERROR_REASON_CAMERA_AUTH_FAILED = 1001;
+  ERROR_REASON_CAMERA_TIME_SKEW = 1002;
+  ERROR_REASON_CAMERA_ONVIF_DISABLED = 1003;
+  ERROR_REASON_CAMERA_SESSION_LIMIT = 1004;
+  ERROR_REASON_PTZ_NOT_SUPPORTED = 1100;
+  ERROR_REASON_DISK_NEARLY_FULL = 2000;
+  ERROR_REASON_STORAGE_AUTH_EXPIRED = 2100;
+  ERROR_REASON_STORAGE_QUOTA_FULL = 2101;
+  ERROR_REASON_STORAGE_RATE_LIMITED = 2102;
+  ERROR_REASON_ENCRYPTION_KEY_MISSING = 3000;
+  ERROR_REASON_HUB_OFFLINE = 4000;
+  ERROR_REASON_PAIRING_EXPIRED = 4100;
+  ERROR_REASON_PAIRING_RATE_LIMITED = 4101;
+  ERROR_REASON_CONFIG_CONFLICT = 4200;
+  ERROR_REASON_ENTITLEMENT_LIMIT = 5000;
+}

@@ -1,0 +1,31 @@
+{
+  "_comment": "MVP vendors (spec 8.2 step 6). OUI prefixes from the IEEE registry as known at writing; banners as cameras send them. Both are confirmed or extended with the detector's fixtures in the lab (F1-08).",
+  "oui": {
+    "28:57:BE": "Hikvision",
+    "44:19:B6": "Hikvision",
+    "4C:BD:8F": "Hikvision",
+    "54:C4:15": "Hikvision",
+    "BC:AD:28": "Hikvision",
+    "C0:56:E3": "Hikvision",
+    "3C:EF:8C": "Dahua",
+    "4C:11:BF": "Dahua",
+    "90:02:A9": "Dahua",
+    "EC:71:DB": "Reolink"
+  },
+  "banners": [
+    {"match": "hikvision", "vendor": "Hikvision"},
+    {"match": "app-webs", "vendor": "Hikvision"},
+    {"match": "dnvrs-webs", "vendor": "Hikvision"},
+    {"match": "dahua", "vendor": "Dahua"},
+    {"match": "reolink", "vendor": "Reolink"},
+    {"match": "uniview", "vendor": "Uniview"},
+    {"match": "tp-link", "vendor": "TP-Link"},
+    {"match": "tapo", "vendor": "TP-Link"},
+    {"match": "ezviz", "vendor": "EZVIZ"},
+    {"match": "imou", "vendor": "Imou"}
+  ],
+  "ports": {
+    "37777": "Dahua",
+    "34567": "XMeye"
+  }
+}

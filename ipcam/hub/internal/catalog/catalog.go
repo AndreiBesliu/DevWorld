@@ -1,7 +1,9 @@
-// Package catalog is the hub's SQLite catalog (§4.6), in its Phase 0 subset:
+// Package catalog is the hub's SQLite catalog (§4.6), the part built so far:
 // the recorded segments and the gaps between them (ruling G07), the reason
 // of each lost tail that a .part's repair will write (T40), and the
-// placements of segments on destinations with their upload sessions (P03).
+// placements of segments on destinations with their upload sessions (P03),
+// and from Phase 1 the hub's settings, their revisions, the audit log and
+// the alerts.
 // The files under rec/ are the source of truth (§4.1 (5)); ReconcileFiles
 // makes the rows match them.
 //
@@ -170,6 +172,66 @@ var migrations = []string{
 	CREATE TABLE upload_sessions (placement_id TEXT PRIMARY KEY REFERENCES placements(id), state_json BLOB NOT NULL, offset INTEGER NOT NULL);
 	CREATE TABLE secrets (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('camera','oauth','s3','webdav','sftp','smb')), sealed_blob BLOB NOT NULL, sealer TEXT NOT NULL);
 	CREATE TABLE remote_folders (destination_id TEXT NOT NULL, path TEXT NOT NULL, remote_id TEXT NOT NULL, PRIMARY KEY (destination_id, path));`,
+	// 5: Phase 1's hub state (§4.6): the settings, their revisions, the
+	// hash-chained audit log (HUB-21, T13) and the alerts.
+	`CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL);
+	CREATE TABLE config_revisions (revision INTEGER PRIMARY KEY, at_ms INTEGER NOT NULL, actor TEXT NOT NULL, diff BLOB NOT NULL);
+	CREATE TABLE audit_log (
+		seq       INTEGER PRIMARY KEY,
+		ts_ms     INTEGER NOT NULL,
+		device_id TEXT NOT NULL,
+		action    TEXT NOT NULL,
+		target    TEXT NOT NULL,
+		details   BLOB NOT NULL,
+		prev_hash BLOB NOT NULL CHECK (length(prev_hash) = 32),
+		hash      BLOB NOT NULL CHECK (length(hash) = 32)
+	);
+	CREATE TABLE alerts (
+		id         TEXT PRIMARY KEY,
+		kind       TEXT NOT NULL,
+		camera_id  TEXT,
+		raised_ms  INTEGER NOT NULL,
+		cleared_ms INTEGER,
+		acked_ms   INTEGER
+	);`,
+	// 6: the cameras (F1-02, §4.6) and what the analysis found of their
+	// streams. A camera's password is a sealed row of secrets; a camera
+	// without credentials has no secret_id. rtsp_path never holds user info.
+	// The catalog does not turn on SQLite's foreign keys: the cameras code
+	// deletes a camera's streams and secret with it, in one transaction.
+	`CREATE TABLE cameras (
+		id                TEXT PRIMARY KEY,
+		name              TEXT NOT NULL,
+		vendor            TEXT NOT NULL DEFAULT '',
+		model             TEXT NOT NULL DEFAULT '',
+		firmware          TEXT NOT NULL DEFAULT '',
+		host              TEXT NOT NULL,
+		onvif_port        INTEGER NOT NULL DEFAULT 0,
+		source            TEXT NOT NULL CHECK (source IN ('onvif', 'rtsp_url')),
+		rtsp_path         TEXT NOT NULL DEFAULT '',
+		mode              TEXT NOT NULL DEFAULT 'continuous' CHECK (mode IN ('continuous', 'events', 'off')),
+		recording_enabled INTEGER NOT NULL DEFAULT 1,
+		audio_enabled     INTEGER NOT NULL DEFAULT 0,
+		min_power_loss    INTEGER NOT NULL DEFAULT 1,
+		time_offset_ms    INTEGER NOT NULL DEFAULT 0,
+		caps              BLOB NOT NULL DEFAULT x'',
+		secret_id         TEXT REFERENCES secrets(id),
+		created_ms        INTEGER NOT NULL
+	);
+	CREATE TABLE camera_streams (
+		camera_id    TEXT NOT NULL REFERENCES cameras(id),
+		profile      TEXT NOT NULL CHECK (profile IN ('main', 'sub')),
+		codec        TEXT NOT NULL DEFAULT '',
+		width        INTEGER NOT NULL DEFAULT 0,
+		height       INTEGER NOT NULL DEFAULT 0,
+		fps          REAL NOT NULL DEFAULT 0,
+		gop          INTEGER NOT NULL DEFAULT 0,
+		bitrate_kbps INTEGER NOT NULL DEFAULT 0,
+		b_frames     INTEGER NOT NULL DEFAULT 0,
+		smart_codec  INTEGER NOT NULL DEFAULT 0,
+		onvif_token  TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (camera_id, profile)
+	);`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.

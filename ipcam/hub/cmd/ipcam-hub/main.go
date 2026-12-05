@@ -5,6 +5,7 @@
 // reports what it does as JSON lines on stdout (ruling C01).
 //
 //	ipcam-hub run --config <run.json> [--stop-on-stdin-eof]
+//	ipcam-hub serve --data <dir> [--debug-listen 127.0.0.1:<port>]  (the Phase 1 daemon, serve.go)
 //	ipcam-hub hook segment-complete      (run by MediaMTX)
 //	ipcam-hub diag host [--rec <dir>]    (the host, its Pi model and storage)
 //	ipcam-hub diag pimodel --raw <model> (§4.8's row for a model string)
@@ -22,7 +23,8 @@
 // the end of stdin, with --stop-on-stdin-eof), 1 on a fatal error, 3 when the
 // startup reconcile aborted (HUB-09), 4 when rec/ is on an SD card that the
 // owner has not confirmed (HUB-17), and 5 from diag visibility when the
-// creator's and the reader's accounts differ (P21).
+// creator's and the reader's accounts differ (P21). serve exits 2 on bad
+// flags, such as a --debug-listen address that is not loopback.
 package main
 
 import (
@@ -52,8 +54,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return hookCommand(args[1:], stderr)
 		case "diag":
 			return diagCommand(args[1:], stdin, stdout, stderr)
+		case "serve":
+			return serveCommand(args[1:], stderr)
 		}
 	}
-	_, _ = fmt.Fprintln(stderr, "usage: ipcam-hub run --config <run.json> [--stop-on-stdin-eof]\n       ipcam-hub hook segment-complete\n       "+diagLines)
+	_, _ = fmt.Fprintln(stderr, "usage: ipcam-hub run --config <run.json> [--stop-on-stdin-eof]\n       "+serveUsage+"\n       ipcam-hub hook segment-complete\n       "+diagLines)
 	return exitFatal
 }

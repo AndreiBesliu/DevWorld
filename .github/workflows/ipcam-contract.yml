@@ -1,0 +1,66 @@
+name: ipcam-contract
+
+# The contract (spec 7.4): buf lint, buf breaking against the PR's base, and
+# generation, which must leave no diff (CTR-02, CTR-03). The generated TS is
+# typechecked and tested in ipcam-apps; the generated Go in ipcam-hub.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'ipcam/contract/**'
+      - 'ipcam/apps/packages/api/**'
+      - 'ipcam/tools/contract/**'
+      - 'ipcam/tools/scripts/gen-contract.sh'
+      - 'ipcam/pnpm-lock.yaml'
+      - '.github/workflows/ipcam-contract.yml'
+  pull_request:
+    paths:
+      - 'ipcam/contract/**'
+      - 'ipcam/apps/packages/api/**'
+      - 'ipcam/tools/contract/**'
+      - 'ipcam/tools/scripts/gen-contract.sh'
+      - 'ipcam/pnpm-lock.yaml'
+      - '.github/workflows/ipcam-contract.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipcam-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ipcam
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # buf breaking reads the base branch from git.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: ipcam/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ipcam/pnpm-lock.yaml
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ipcam/go.work
+          cache-dependency-path: |
+            ipcam/tools/contract/go.sum
+            ipcam/contract/gen/go/go.sum
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Lint, breaking and generation
+        env:
+          BUF_AGAINST: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: tools/scripts/gen-contract.sh --check
+      - name: Build the generated Go
+        run: go build ./contract/gen/go/...

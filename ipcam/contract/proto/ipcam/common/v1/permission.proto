@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package ipcam.common.v1;
+
+// Permission is atomic; roles are sets of permissions (spec 7.8, 11.3).
+enum Permission {
+  PERMISSION_UNSPECIFIED = 0;
+  PERMISSION_LIVE_VIEW = 1;
+  PERMISSION_PLAYBACK = 2;
+  PERMISSION_EXPORT = 3;
+  PERMISSION_PTZ = 4;
+  PERMISSION_RECORDING_CONTROL = 5;
+  PERMISSION_CAMERA_ADMIN = 6;
+  PERMISSION_STORAGE_ADMIN = 7;
+  PERMISSION_DEVICE_ADMIN = 8;
+  PERMISSION_AUDIT_READ = 9;
+}
+
+// Grant is what one device may do on a hub. In the MVP there is one grant,
+// the owner's, with every permission (O8.8).
+message Grant {
+  repeated Permission permissions = 1;
+}

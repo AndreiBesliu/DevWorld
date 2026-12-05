@@ -1,0 +1,25 @@
+{
+  "name": "@ipcam/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The generated ipcam contract (spec 7.4) and the only package of the apps that talks to our APIs (CTR-01).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./gen/*": "./src/gen/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@bufbuild/protovalidate": "1.3.0",
+    "@connectrpc/connect": "2.3.0"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "26.6.4"
+  }
+}
