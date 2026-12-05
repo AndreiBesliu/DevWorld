@@ -377,9 +377,12 @@ func TestEvents_PullFaultsAreALoss(t *testing.T) {
 			sub := subscribe(t, cam, opts)
 			faulting.Store(true)
 			lostAt := time.Now()
-			s, ok := nextSignal(t, sub, opts.UnhealthyAfter+schedulingSlack)
+			// The deadline runs from the last success, and a PullMessages
+			// already at the camera when the faults start may still succeed
+			// up to one pullWait later.
+			s, ok := nextSignal(t, sub, opts.UnhealthyAfter+opts.pullWait()+schedulingSlack)
 			if !ok || s.Kind != SignalUnhealthy {
-				t.Fatalf("signal = %+v, %v; want %s within %v of the faults", s, ok, SignalUnhealthy, opts.UnhealthyAfter)
+				t.Fatalf("signal = %+v, %v; want %s within %v of the last success", s, ok, SignalUnhealthy, opts.UnhealthyAfter)
 			}
 			if sub.Healthy() {
 				t.Error("Healthy() = true while every PullMessages fails")
