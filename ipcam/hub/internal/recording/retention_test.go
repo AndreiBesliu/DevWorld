@@ -107,7 +107,7 @@ func TestRetention_Brake(t *testing.T) {
 	now := time.Now()
 	var mono time.Duration
 	fixedClock(m, &now, &mono)
-	m.d.Retention = func(_ context.Context) (rules.LocalRetention, error) { return rules.LocalRetention{ContinuousDays: 1}, nil }
+	m.d.Storage = func(context.Context) (Storage, error) { return Storage{Retention: rules.LocalRetention{ContinuousDays: 1}}, nil }
 	var old []string
 	for i := range 6 {
 		old = append(old, putFile(t, m, db, cam1, fmt.Sprint("old", i), now, time.Duration(2+i)*24*time.Hour))

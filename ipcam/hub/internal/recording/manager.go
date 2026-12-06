@@ -16,9 +16,11 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recorder"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rules"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/storage/local"
 )
 
 // Recorder is what the manager uses of recorder.Recorder.
@@ -26,6 +28,7 @@ type Recorder interface {
 	Apply(ctx context.Context, jobs []recorder.Job) error
 	Closed(ctx context.Context) <-chan recorder.SegmentClosed
 	Status(ctx context.Context, cam recorder.CameraID, p recorder.Profile) recorder.RecStatus
+	Stop(ctx context.Context, cam recorder.CameraID, p recorder.Profile, reason catalog.GapReason) error
 }
 
 // Live is what the manager uses of live.Gateway.
@@ -46,8 +49,20 @@ type Deps struct {
 	Live     Live
 	Restream Restream
 	RecDir   string // <data>/rec, the root of the segments' catalog paths
-	// Disk is what the disk allows now; nil allows recording.
-	Disk func() rules.DiskState
+	// StateDir is <data>/state, which holds reserve.bin; "" keeps none.
+	StateDir string
+	// ReserveBytes is reserve.bin's size; 512 MiB by default.
+	ReserveBytes int64
+	// DiskSpace reads the free and total bytes of rec/'s filesystem;
+	// local.DiskSpace by default.
+	DiskSpace func(dir string) (free, total int64, err error)
+	// SDCard reports whether rec/ is on an SD card, and ReadOnly whether its
+	// mount is read-only; by default from /proc/self/mountinfo.
+	SDCard, ReadOnly func() bool
+	// ProbeFile writes and fsyncs the SD card's probe and times it.
+	ProbeFile func(path string) (time.Duration, error)
+	// Storage gives the storage settings; nil keeps the defaults.
+	Storage func(ctx context.Context) (Storage, error)
 	// EventSources are the cameras with events and their logins
 	// (cameras.Service.EventSources); nil subscribes to none.
 	EventSources func(ctx context.Context) ([]onvif.CameraRef, error)
@@ -58,9 +73,6 @@ type Deps struct {
 	// Health is told each camera's events health, as component
 	// "events/<camera_id>" (§13.1); nil tells nobody.
 	Health func(component string, state hubv1.ComponentState, detail string)
-	// Retention gives the local retention settings; nil keeps the
-	// defaults.
-	Retention func(ctx context.Context) (rules.LocalRetention, error)
 	// Monotonic is the time since the manager's start on the monotonic
 	// clock; time.Since of New's time by default. A test fakes a clock jump
 	// with it.
@@ -70,6 +82,9 @@ type Deps struct {
 	Now   func() time.Time
 	Log   *slog.Logger
 }
+
+// mountInfo is the mount table that tells an SD card (T40).
+const mountInfo = "/proc/self/mountinfo"
 
 const (
 	// tickInterval is how often the jobs and the streams' states are checked.
@@ -95,6 +110,9 @@ type Manager struct {
 
 	evMu   sync.Mutex
 	evWG   sync.WaitGroup // the stopped subscriptions' tidying
+
+	diskMu sync.Mutex
+	disk   diskState
 
 	retMu   sync.Mutex
 	retKick chan struct{}
@@ -130,12 +148,29 @@ func New(d Deps) *Manager {
 			return events.Subscribe(ctx, cam, opts)
 		}
 	}
+	if d.ReserveBytes <= 0 {
+		d.ReserveBytes = reserveSize
+	}
+	if d.DiskSpace == nil {
+		d.DiskSpace = local.DiskSpace
+	}
+	if d.SDCard == nil {
+		recDir := d.RecDir
+		d.SDCard = func() bool { return health.IsSdCard(mountInfo, recDir) }
+	}
+	if d.ReadOnly == nil {
+		recDir := d.RecDir
+		d.ReadOnly = func() bool { return health.IsReadOnly(mountInfo, recDir) }
+	}
+	if d.ProbeFile == nil {
+		d.ProbeFile = writeProbe
+	}
 	if d.Monotonic == nil {
 		start := time.Now()
 		d.Monotonic = func() time.Duration { return time.Since(start) }
 	}
 	return &Manager{d: d, kick: make(chan struct{}, 1), retKick: make(chan struct{}, 1), wall0: d.Now().Add(-d.Monotonic()), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
-		events: map[string]*camEvents{}, refs: map[string]onvif.CameraRef{}}
+		events: map[string]*camEvents{}, refs: map[string]onvif.CameraRef{}, disk: diskState{card: health.NewCardMonitor()}}
 }
 
 // Changed tells the manager that the cameras, their settings or the live
@@ -153,6 +188,7 @@ func (m *Manager) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.indexLoop(ctx) })
 	wg.Go(func() { m.retentionLoop(ctx) })
+	wg.Go(func() { m.diskLoop(ctx) })
 	t := time.NewTicker(tickInterval)
 	defer t.Stop()
 	force := true
@@ -182,11 +218,7 @@ func (m *Manager) camera(id string) catalog.CameraRecording {
 }
 
 // jobs are the recorder's jobs for cams.
-func (m *Manager) jobs(cams []catalog.CameraRecording) []recorder.Job {
-	var disk rules.DiskState
-	if m.d.Disk != nil {
-		disk = m.d.Disk()
-	}
+func (m *Manager) jobs(cams []catalog.CameraRecording, disk rules.DiskState) []recorder.Job {
 	// A camera records while the live gateway carries its main stream, also
 	// while that stream is down: MediaMTX retries the restream, and the
 	// outage is a camera_offline gap rather than a change of jobs.
@@ -222,7 +254,12 @@ func (m *Manager) applyJobs(ctx context.Context) (map[string]catalog.CameraRecor
 	for _, c := range list {
 		cams[c.CameraID] = c
 	}
-	jobs := m.jobs(list)
+	st, err := m.storage(ctx)
+	if err != nil {
+		m.d.Log.Warn("recording storage settings", slog.String("error", err.Error()))
+		return nil, false
+	}
+	jobs := m.jobs(list, m.diskAllows(st))
 	m.mu.Lock()
 	m.cams = cams
 	same := slices.EqualFunc(jobs, m.applied, func(a, b recorder.Job) bool {

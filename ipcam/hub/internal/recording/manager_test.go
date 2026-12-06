@@ -21,7 +21,6 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recorder"
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rules"
 )
 
 const cam1 = "11111111-1111-4111-8111-111111111111"
@@ -29,6 +28,7 @@ const cam1 = "11111111-1111-4111-8111-111111111111"
 type fakeRecorder struct {
 	mu      sync.Mutex
 	applied [][]recorder.Job
+	stopped []catalog.GapReason
 	closed  chan recorder.SegmentClosed
 	status  recorder.RecStatus
 }
@@ -38,6 +38,22 @@ func (f *fakeRecorder) Apply(_ context.Context, jobs []recorder.Job) error {
 	defer f.mu.Unlock()
 	f.applied = append(f.applied, jobs)
 	return nil
+}
+
+func (f *fakeRecorder) Stop(_ context.Context, _ recorder.CameraID, _ recorder.Profile, reason catalog.GapReason) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, reason)
+	return nil
+}
+
+func (f *fakeRecorder) lastJobs() []recorder.Job {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.applied) == 0 {
+		return nil
+	}
+	return f.applied[len(f.applied)-1]
 }
 
 func (f *fakeRecorder) Closed(context.Context) <-chan recorder.SegmentClosed { return f.closed }
@@ -110,7 +126,9 @@ func newTestManager(t *testing.T) (*Manager, *fakeRecorder, *fakeLive, *catalog.
 	rec := &fakeRecorder{closed: make(chan recorder.SegmentClosed, 4), status: recorder.RecStatus{LastPartAgoMs: -1, LastSegmentAgoMs: -1}}
 	lv := &fakeLive{streams: map[string]live.State{}}
 	m := New(Deps{Catalog: db, Recorder: rec, Live: lv, Restream: fakeRestream{}, RecDir: t.TempDir(),
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DiskSpace: func(string) (int64, int64, error) { return 900 << 30, 1000 << 30, nil },
+		SDCard:    func() bool { return false }, ReadOnly: func() bool { return false }})
 	return m, rec, lv, db
 }
 
@@ -123,11 +141,12 @@ func TestManager_AppliesJobs(t *testing.T) {
 	addCamera(t, db, "c2", catalog.ModeOff)
 	lv.set(cam1, live.StateDown)
 	lv.set("c2", live.StateLive)
-	var disk rules.DiskState
-	m.d.Disk = func() rules.DiskState { return disk }
+	onCard := false
+	m.d.SDCard = func() bool { return onCard }
 	m.applyJobs(t.Context())
 	m.applyJobs(t.Context())
-	disk.SDCardGateClosed = true
+	onCard = true
+	m.checkMount(t.Context())
 	m.applyJobs(t.Context())
 	if len(rec.applied) != 2 {
 		t.Fatalf("%d applies; want 2", len(rec.applied))

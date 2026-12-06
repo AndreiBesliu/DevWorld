@@ -88,14 +88,12 @@ func (m *Manager) RunRetention(ctx context.Context) {
 	for _, c := range list {
 		cams[c.CameraID] = c
 	}
-	ret := rules.LocalRetention{}
-	if m.d.Retention != nil {
-		if ret, err = m.d.Retention(ctx); err != nil {
-			m.d.Log.Warn("retention settings", slog.String("error", err.Error()))
-			return
-		}
+	st, err := m.storage(ctx)
+	if err != nil {
+		m.d.Log.Warn("retention settings", slog.String("error", err.Error()))
+		return
 	}
-	p := rules.Retention(segs, cams, ret, now)
+	p := rules.Retention(segs, cams, st.Retention, now)
 	if p.Stopped != rules.StopNone {
 		m.pause(ctx, p.Stopped, p.Delete)
 		return

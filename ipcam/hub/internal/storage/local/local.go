@@ -525,3 +525,7 @@ func sessionGone(err error) error {
 	}
 	return err
 }
+
+// DiskSpace reads dir's filesystem: free is what this user may still
+// write, total the filesystem's size.
+func DiskSpace(dir string) (free, total int64, err error) { return diskSpace(dir) }
