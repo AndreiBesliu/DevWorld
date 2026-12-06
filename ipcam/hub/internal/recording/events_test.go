@@ -215,6 +215,22 @@ func TestEvents_HasEventMarksOverlap(t *testing.T) {
 	if hasEvent(t, e.db)["out"] {
 		t.Fatal("a segment after the post-roll was marked")
 	}
+	// Both were closed in motion mode: the ring's (HUB-25). A segment that
+	// was never closed in motion mode, as one recorded continuously before
+	// the switch, is not.
+	if err := e.db.PutSegment(ctx, catalog.Segment{Cam: cam1, Profile: "main", Path: "before", StartMs: end - 600_000, EndMs: end - 300_000,
+		Bytes: 1, State: catalog.StateComplete}); err != nil {
+		t.Fatal(err)
+	}
+	segs, err := e.db.Segments(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range segs {
+		if want := s.Path != "before"; s.InRing != want {
+			t.Errorf("%s: in_ring %v; want %v", s.Path, s.InRing, want)
+		}
+	}
 }
 
 func fallbacks(t *testing.T, db *catalog.DB) map[string]bool {

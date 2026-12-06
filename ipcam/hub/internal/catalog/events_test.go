@@ -35,6 +35,13 @@ func TestEvents_StartMotionMerges(t *testing.T) {
 	if len(evs) != 2 || evs[0].StartMs != 1000 || evs[0].EndMs != 30000 || evs[1].ID != "e3" || evs[1].EndMs != 0 {
 		t.Fatalf("events %+v", evs)
 	}
+	// A start of the hub ends what a stop left open, and nothing else.
+	if err := db.EndOpenMotion(ctx, 90000); err != nil {
+		t.Fatal(err)
+	}
+	if evs, _ = db.Events(ctx, "c1"); evs[0].EndMs != 30000 || evs[1].EndMs != 90000 {
+		t.Fatalf("after EndOpenMotion: %+v", evs)
+	}
 }
 
 // TestEvents_MarkSegments: has_event goes to the segments within an event's

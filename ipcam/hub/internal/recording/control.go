@@ -232,6 +232,7 @@ func (m *Manager) GetStorageStatus(ctx context.Context) (*hubv1.GetStorageStatus
 		TotalBytes: uint64(max(ds.Total, 0)), FreeBytes: uint64(max(ds.Free, 0)), HoursToFull: uint32(max(ds.HoursToFull, 0)), //nolint:gosec // non-negative
 		OnSdCard: ds.OnSDCard, SdCardAcknowledged: st.SDCardAck, Retention: sp.GetRetention(), WhenFull: sp.GetWhenFull(),
 		CleanupActive: ds.CleanupActive, RecordingStopped: ds.Stopped, PendingRetentionPass: pending, ConfigRevision: rev,
+		RecPath: m.d.RecDir,
 	}, nil
 }
 

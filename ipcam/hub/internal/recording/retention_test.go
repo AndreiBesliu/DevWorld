@@ -40,7 +40,7 @@ func exists(path string) bool {
 func fixedClock(m *Manager, now *time.Time, mono *time.Duration) {
 	m.d.Now = func() time.Time { return *now }
 	m.d.Monotonic = func() time.Duration { return *mono }
-	m.wall0 = now.Add(-*mono)
+	m.wall0 = now.Round(0).Add(-*mono)
 }
 
 // TestRetention_DeletesFileAndRow: a pass deletes an old segment's file and
@@ -107,7 +107,9 @@ func TestRetention_Brake(t *testing.T) {
 	now := time.Now()
 	var mono time.Duration
 	fixedClock(m, &now, &mono)
-	m.d.Storage = func(context.Context) (Storage, error) { return Storage{Retention: rules.LocalRetention{ContinuousDays: 1}}, nil }
+	m.d.Storage = func(context.Context) (Storage, error) {
+		return Storage{Retention: rules.LocalRetention{ContinuousDays: 1}}, nil
+	}
 	var old []string
 	for i := range 6 {
 		old = append(old, putFile(t, m, db, cam1, fmt.Sprint("old", i), now, time.Duration(2+i)*24*time.Hour))
@@ -134,6 +136,38 @@ func TestRetention_Brake(t *testing.T) {
 	}
 	if open, _ := db.OpenAlert(t.Context(), AlertRetentionPaused, ""); open {
 		t.Fatal("the alert is still open")
+	}
+}
+
+// TestRetention_ConfirmUsesSettingsNow: a braked pass confirmed after the
+// owner raised the retention deletes only what the new retention deletes.
+func TestRetention_ConfirmUsesSettingsNow(t *testing.T) {
+	m, _, _, db := newTestManager(t)
+	now := time.Now()
+	var mono time.Duration
+	fixedClock(m, &now, &mono)
+	days := 1
+	m.d.Storage = func(context.Context) (Storage, error) {
+		return Storage{Retention: rules.LocalRetention{ContinuousDays: days}}, nil
+	}
+	var old []string
+	for i := range 6 {
+		old = append(old, putFile(t, m, db, cam1, fmt.Sprint("old", i), now, time.Duration(2+i)*24*time.Hour))
+	}
+	putFile(t, m, db, cam1, "new", now, 0)
+	m.RunRetention(t.Context())
+	id, _ := m.PendingRetention()
+	if id == "" {
+		t.Fatal("not braked")
+	}
+	days = 4 // old0..old2 (2-4 days old) are kept now
+	if err := m.ConfirmRetention(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for i, o := range old {
+		if want := i < 3; exists(o) != want {
+			t.Errorf("old%d there %v; want %v", i, exists(o), want)
+		}
 	}
 }
 

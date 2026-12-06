@@ -61,15 +61,16 @@ type Pass struct {
 
 // Retention is the retention pass over segs at now (§9.8 step 1, T22):
 //   - a segment that overlaps an event (has_event) goes after EventsDays;
-//   - a MOTION camera's other segments are its ring, gone once closed for
-//     NewestSpan, unless recorded in a fallback (motion_fallback), which keep
-//     the continuous retention;
+//   - the other segments recorded in motion mode (in_ring) are the ring,
+//     gone once closed for NewestSpan, unless recorded in a fallback
+//     (motion_fallback), which keep the continuous retention;
 //   - every other segment goes after ContinuousDays;
 //   - never a segment that ends within its camera's last hour.
 //
-// Only complete segments are considered. A camera not in cams keeps the
-// continuous retention.
-func Retention(segs []catalog.Segment, cams map[string]catalog.CameraRecording, ret LocalRetention, now time.Time) Pass {
+// Only complete segments are considered. The camera's mode now does not
+// matter: a segment recorded in continuous mode keeps the continuous
+// retention after its camera switched to motion.
+func Retention(segs []catalog.Segment, ret LocalRetention, now time.Time) Pass {
 	ret = ret.WithDefaults()
 	nowMs := now.UnixMilli()
 	newest := newestEnds(segs)
@@ -88,7 +89,7 @@ func Retention(segs []catalog.Segment, cams map[string]catalog.CameraRecording, 
 		switch {
 		case s.HasEvent:
 			keep = days(ret.EventsDays)
-		case cams[s.Cam].Mode == catalog.ModeMotion && !s.MotionFallback:
+		case s.InRing && !s.MotionFallback:
 			keep = NewestSpan
 		default:
 			keep = days(ret.ContinuousDays)

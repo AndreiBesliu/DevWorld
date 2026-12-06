@@ -18,6 +18,10 @@ const (
 	// MinFreeAfterCleanup is the free space below which recording stops
 	// even after a cleanup (§13.8).
 	MinFreeAfterCleanup = 1 * gib
+	// ResumeFreeAfterCleanup is the free space, after a cleanup, at which a
+	// disk_full stop of DeleteOldest ends: the newest hour that the cleanup
+	// keeps moves on only while recording runs.
+	ResumeFreeAfterCleanup = 2 * MinFreeAfterCleanup
 )
 
 // CleanupStart is the free space below which the emergency cleanup starts:
@@ -38,6 +42,8 @@ type Step struct {
 	// Stop: recording stops with a disk_full gap, for PauseKeepLocal or
 	// when less than MinFreeAfterCleanup would stay free.
 	Stop bool
+	// FreeAfter is the free space once Delete is gone.
+	FreeAfter int64
 }
 
 // Cleanup is the emergency cleanup of the local disk (§9.8 step 6) with
@@ -48,12 +54,12 @@ type Step struct {
 func Cleanup(segs []catalog.Segment, whenFull WhenFull, free, total int64, active bool) Step {
 	switch {
 	case active && free > CleanupStop(total):
-		return Step{}
+		return Step{FreeAfter: free}
 	case !active && free >= CleanupStart(total):
-		return Step{}
+		return Step{FreeAfter: free}
 	}
 	if whenFull == PauseKeepLocal {
-		return Step{Active: true, Stop: true}
+		return Step{Active: true, Stop: true, FreeAfter: free}
 	}
 	newest := newestEnds(segs)
 	var cont, events []catalog.Segment
@@ -80,6 +86,6 @@ func Cleanup(segs []catalog.Segment, whenFull WhenFull, free, total int64, activ
 		step.Delete = append(step.Delete, id)
 		free += bytes[id]
 	}
-	step.Stop = free < MinFreeAfterCleanup
+	step.Stop, step.FreeAfter = free < MinFreeAfterCleanup, free
 	return step
 }

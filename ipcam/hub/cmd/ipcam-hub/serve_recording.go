@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
@@ -104,7 +105,7 @@ func (h *hubd) startRecording(ctx context.Context, o recordOptions) (step string
 		StateDir: h.layout.State, SDCard: sdCard, EventSources: h.cams.EventSources,
 		Health: h.comps.Set, Config: h.cfg, Audit: audit.Writer{}, Storage: recording.StoredStorage(h.cat), Log: h.log,
 	})
-	obs.mgr = r.mgr
+	obs.mgr.Store(r.mgr)
 	h.comps.Set("recorder", hubv1.ComponentState_COMPONENT_STATE_OK, "")
 	r.done.Go(func() { r.mgr.Run(recCtx) })
 	return "", nil
@@ -162,14 +163,16 @@ func isIOError(text string) bool {
 // I/O errors to the manager.
 type recObserver struct {
 	log *slog.Logger
-	mgr *recording.Manager // set once the manager exists
+	// mgr is set once the manager exists; the recorder calls the observer
+	// from its own goroutines before that.
+	mgr atomic.Pointer[recording.Manager]
 }
 
 func (o *recObserver) ChildRestarted(time.Time) { o.log.Warn("mediamtx restarted") }
 
 func (o *recObserver) ChildLog(line string) {
-	if isIOError(line) && o.mgr != nil {
-		o.mgr.IOError(context.Background())
+	if m := o.mgr.Load(); m != nil && isIOError(line) {
+		m.IOError(context.Background())
 	}
 	if strings.Contains(line, " ERR ") || strings.Contains(line, " WAR ") {
 		o.log.Warn("mediamtx", slog.String("line", userInfo.ReplaceAllString(line, "$1")))
@@ -193,8 +196,8 @@ func (o *recObserver) Gap(g catalog.Gap) {
 }
 
 func (o *recObserver) Error(err error) {
-	if isIOError(err.Error()) && o.mgr != nil {
-		o.mgr.IOError(context.Background())
+	if m := o.mgr.Load(); m != nil && isIOError(err.Error()) {
+		m.IOError(context.Background())
 	}
 	o.log.Warn("recorder", slog.String("error", userInfo.ReplaceAllString(err.Error(), "$1")))
 }

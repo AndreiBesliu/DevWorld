@@ -62,6 +62,16 @@ func (db *DB) EndMotion(ctx context.Context, cam string, endMs int64) error {
 	return nil
 }
 
+// EndOpenMotion ends every open motion event at endMs, as the hub starts:
+// an event a stop left open would otherwise never end.
+func (db *DB) EndOpenMotion(ctx context.Context, endMs int64) error {
+	if _, err := db.sql.ExecContext(ctx, "UPDATE events SET end_ms = max(?, start_ms) WHERE kind = ? AND end_ms IS NULL",
+		endMs, EventKindMotion); err != nil {
+		return fmt.Errorf("catalog: end open motion: %w", err)
+	}
+	return nil
+}
+
 // Events returns cam's events, oldest first.
 func (db *DB) Events(ctx context.Context, cam string) ([]Event, error) {
 	rows, err := db.sql.QueryContext(ctx,
@@ -108,6 +118,16 @@ func (db *DB) MarkFallback(ctx context.Context, cam string, fromMs, toMs int64) 
 	if _, err := db.sql.ExecContext(ctx, "UPDATE segments SET motion_fallback = 1 WHERE camera_id = ? AND motion_fallback = 0 AND end_ms > ? AND start_ms < ?",
 		cam, fromMs, toMs); err != nil {
 		return fmt.Errorf("catalog: mark the fallback segments of %s: %w", cam, err)
+	}
+	return nil
+}
+
+// MarkRing sets in_ring on cam's segments within [fromMs, toMs]: they were
+// recorded in motion mode.
+func (db *DB) MarkRing(ctx context.Context, cam string, fromMs, toMs int64) error {
+	if _, err := db.sql.ExecContext(ctx, "UPDATE segments SET in_ring = 1 WHERE camera_id = ? AND in_ring = 0 AND start_ms >= ? AND end_ms <= ?",
+		cam, fromMs, toMs); err != nil {
+		return fmt.Errorf("catalog: mark the ring segments of %s: %w", cam, err)
 	}
 	return nil
 }

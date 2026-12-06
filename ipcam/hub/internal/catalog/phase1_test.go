@@ -20,7 +20,7 @@ var phase1Columns = map[string][]string{
 		"recording_enabled", "audio_enabled", "min_power_loss", "time_offset_ms", "caps", "secret_id", "created_ms", "pre_roll_s", "post_roll_s"},
 	"events": {"id", "camera_id", "source", "kind", "start_ms", "end_ms", "received_ms"},
 	"segments": {"id", "camera_id", "profile", "local_path", "start_ms", "end_ms", "bytes", "encrypted", "local_state", "verified_at_ms",
-		"codec", "sha256", "has_event", "motion_fallback", "part_index"},
+		"codec", "sha256", "has_event", "motion_fallback", "in_ring", "part_index"},
 	"camera_streams": {"camera_id", "profile", "codec", "width", "height", "fps", "gop", "bitrate_kbps", "b_frames", "smart_codec", "onvif_token"},
 }
 

@@ -84,6 +84,7 @@ type diskState struct {
 	cardFailed  bool
 	ioErrors    []time.Time
 	faulty      bool
+	reserved    bool // the reserve was made once since the start
 }
 
 // storage reads the storage settings; their defaults without Deps.Storage.
@@ -160,13 +161,18 @@ func (m *Manager) checkSpace(ctx context.Context) {
 	switch {
 	case step.Active && !wasActive:
 		m.raise(ctx, AlertDiskCleanup, "", nowMs)
+		m.RetentionNow() // space pressure: retention runs at once too
 		m.d.Log.Warn("disk cleanup started", slog.Int64("free", free), slog.Int64("total", total))
 	case !step.Active && wasActive:
 		m.clear(ctx, AlertDiskCleanup, "", nowMs)
 		m.d.Log.Info("disk cleanup ended", slog.Int64("free", free))
 	}
 	if len(step.Delete) > 0 {
+		// Under retMu, so that a retention pass does not remove the same
+		// evicted files at once.
+		m.retMu.Lock()
 		m.evict(ctx, step.Delete, "cleanup")
+		m.retMu.Unlock()
 	}
 	switch {
 	case step.Stop && !wasFull:
@@ -177,7 +183,7 @@ func (m *Manager) checkSpace(ctx context.Context) {
 		m.raise(ctx, AlertDiskFull, "", nowMs)
 		m.stopRecording(ctx, catalog.GapDiskFull)
 		m.d.Log.Error("recording stopped: the disk is full", slog.Int64("free", free))
-	case wasFull && free > rules.CleanupStop(total):
+	case wasFull && (free > rules.CleanupStop(total) || (st.WhenFull != rules.PauseKeepLocal && step.FreeAfter >= rules.ResumeFreeAfterCleanup)):
 		m.diskMu.Lock()
 		m.disk.full = false
 		m.diskMu.Unlock()
@@ -186,11 +192,15 @@ func (m *Manager) checkSpace(ctx context.Context) {
 		m.Changed()
 	}
 	m.diskMu.Lock()
-	full := m.disk.full
+	full, reserved := m.disk.full, m.disk.reserved
 	hours := hoursToFull(m.disk.samples)
 	m.diskMu.Unlock()
-	if !full && free > reserveRebuild {
-		m.makeReserve()
+	// At the start the reserve is made wherever it fits; once deleted for a
+	// full disk, only above reserveRebuild free (§13.8).
+	if !full && (free > reserveRebuild || (!reserved && free > m.d.ReserveBytes+rules.MinFreeAfterCleanup)) && m.makeReserve() {
+		m.diskMu.Lock()
+		m.disk.reserved = true
+		m.diskMu.Unlock()
 	}
 	switch {
 	case full || step.Active:
@@ -241,18 +251,20 @@ func (m *Manager) reservePath() string {
 }
 
 // makeReserve makes the reserve file when it is missing (§13.8): space that
-// a full disk gets back at once.
-func (m *Manager) makeReserve() {
+// a full disk gets back at once. It reports whether the reserve is there.
+func (m *Manager) makeReserve() bool {
 	path := m.reservePath()
 	if path == "" {
-		return
+		return false
 	}
 	if info, err := os.Stat(path); err == nil && info.Size() == m.d.ReserveBytes {
-		return
+		return true
 	}
 	if err := writeReserve(path, m.d.ReserveBytes); err != nil {
 		m.d.Log.Warn("reserve file", slog.String("error", err.Error()))
+		return false
 	}
+	return true
 }
 
 func writeReserve(path string, size int64) error {
@@ -410,4 +422,3 @@ func writeProbe(path string) (time.Duration, error) {
 	}
 	return time.Since(start), err
 }
-

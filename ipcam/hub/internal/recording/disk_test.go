@@ -94,6 +94,17 @@ func TestDisk_ReserveFile(t *testing.T) {
 	}
 }
 
+// TestDisk_ReserveAtStartOnSmallDisk: a disk with less than 15 GiB free at
+// the start still gets the reserve.
+func TestDisk_ReserveAtStartOnSmallDisk(t *testing.T) {
+	e := newDiskEnv(t)
+	e.free = 5 * gib
+	e.m.checkSpace(t.Context())
+	if _, err := os.Stat(filepath.Join(e.m.d.StateDir, "reserve.bin")); err != nil {
+		t.Fatalf("no reserve at the start with 5 GiB free: %v", err)
+	}
+}
+
 // TestDisk_CleanupDeletes: below 10 GiB free the oldest segments go, not
 // the newest hour, with the disk_cleanup alert.
 func TestDisk_CleanupDeletes(t *testing.T) {
@@ -126,6 +137,38 @@ func TestDisk_CleanupDeletes(t *testing.T) {
 	e.m.checkSpace(t.Context())
 	if e.alert(t, AlertDiskCleanup) {
 		t.Fatal("the cleanup alert stays above 15 GiB")
+	}
+}
+
+// TestDisk_FullResumesAfterCleanup: with DeleteOldest, recording stopped
+// for a full disk resumes once the cleanup leaves 2 GiB free, below the
+// 15 GiB that ends the cleanup.
+func TestDisk_FullResumesAfterCleanup(t *testing.T) {
+	e := newDiskEnv(t)
+	now := time.Now()
+	sized := func(name string, ago time.Duration) {
+		putFile(t, e.m, e.db, cam1, name, now, ago)
+		segs, _ := e.db.Segments(t.Context())
+		for _, s := range segs {
+			if s.Path == cam1+"/main/"+name+".mp4" {
+				s.Bytes = 3 * gib
+				if err := e.db.PutSegment(t.Context(), s); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	sized("old", 2*time.Hour)
+	e.free = gib / 2
+	e.m.checkSpace(t.Context())
+	if !e.alert(t, AlertDiskFull) {
+		t.Fatal("no disk_full with the newest hour only and 0.5 GiB free")
+	}
+	// A newer segment moves the newest hour on: old can go, 3.5 GiB free.
+	sized("new", 0)
+	e.m.checkSpace(t.Context())
+	if e.alert(t, AlertDiskFull) || e.m.DiskStatus().Stopped {
+		t.Fatal("recording still stopped after the cleanup freed 3 GiB")
 	}
 }
 

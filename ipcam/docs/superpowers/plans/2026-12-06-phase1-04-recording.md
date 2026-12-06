@@ -255,3 +255,12 @@ Tot nu se vede nimic în aplicație: ecranele vin în F1-06. Redarea, miniaturil
   - `TestE2E_MotionRing`, `TestE2E_MediaMTXRestart`, `TestE2E_KillNine` și `TestE2E_ReconcileAbortsOnSwappedDisk` nu sunt în `cmd/ipcam-hub`. Inelul e acoperit de testele din `recording` (`TestEvents_*`, testele de retenție). Repornirea MediaMTX, kill -9 și reconcilierea oprită sunt acoperite de testele recorderului din c1, care rulează în `ipcam-spike-recording`. În serve, reconcilierea oprită ridică alerta `reconcile_aborted` și pune componenta `recorder` pe DOWN.
   - Sentinela pentru credențialele camerei la înregistrare e un test separat, `TestSentinel_Recording`, care verifică `state/run/`, catalogul, logurile și stderr.
   - `TestPorts_OnlySpecPortsOnLAN` și `TestSentinel_PairingSecretAndKeys` rulează cu înregistrarea pornită când există `MEDIAMTX_BIN` (în CI). Testul de porturi numără și socket-urile proceselor copil.
+  - Ordinea de oprire: managerul și recorderul se opresc împreună (același context), apoi restream-ul, apoi live. Managerul trebuie să citească segmentele închise până se oprește recorderul, ca ultimele segmente să fie indexate; oprit primul, le-ar pierde.
+- **După revizuirea finală a ramurii:**
+  - Un segment e al inelului de mișcare doar dacă a fost înregistrat în modul MOTION (coloana nouă `in_ring`). Altfel, trecerea unei camere din CONTINUOUS în MOTION ar fi șters înregistrările continue mai vechi de o oră.
+  - Saltul de ceas se măsoară pe ceasul de perete (fără citirea monotonă a lui Go), altfel nu se declanșa niciodată.
+  - O trecere de retenție confirmată după frână șterge doar ce ar șterge și setările de acum.
+  - Evenimentele de mișcare rămase deschise se închid la oprirea abonamentelor și la pornirea hub-ului. Un abonament nou al aceleiași camere pornește abia după ce cel vechi s-a încheiat.
+  - Cu `DELETE_OLDEST`, înregistrarea oprită pentru disc plin repornește când curățarea lasă 2 GiB liberi, nu abia la 15 GiB. Fișierul de rezervă se face la pornire oriunde încape; după ce a fost șters, se reface doar peste 15 GiB liberi.
+  - Retenția rulează și la presiune de spațiu (când pornește curățarea). `GetStorageStatus` are `rec_path`.
+  - Rămân pentru Faza 3, odată cu upload-ul: rândurile `placements` ale segmentelor evacuate, și rescrierea în fundal a recorderului (doar pentru segmente criptate, deci nu în Faza 1), care s-ar putea suprapune cu o evacuare.

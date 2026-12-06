@@ -68,6 +68,10 @@ type Segment struct {
 	// post-roll. MotionFallback: it was recorded while a motion camera's
 	// events were lost or missing (FLW-16).
 	HasEvent, MotionFallback bool
+	// InRing: it was recorded while its camera was in motion mode, so the
+	// motion ring may delete it (HUB-25); a segment recorded in continuous
+	// mode keeps the continuous retention after a switch to motion.
+	InRing bool
 }
 
 // Gap is a time without recording of one stream. EndMs is 0 while it is open.
@@ -272,6 +276,7 @@ var migrations = []string{
 		sha256          BLOB,
 		has_event       INTEGER NOT NULL DEFAULT 0,
 		motion_fallback INTEGER NOT NULL DEFAULT 0,
+		in_ring         INTEGER NOT NULL DEFAULT 0,
 		part_index      BLOB
 	);
 	INSERT INTO segments_v8 (id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms)
@@ -494,7 +499,7 @@ func (db *DB) completed(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 // segmentColumns are the columns that scanSegment reads, in its order.
-const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms, has_event, motion_fallback"
+const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms, has_event, motion_fallback, in_ring"
 
 // rowScanner is a row of a query: *sql.Row or *sql.Rows.
 type rowScanner interface{ Scan(dest ...any) error }
@@ -502,7 +507,7 @@ type rowScanner interface{ Scan(dest ...any) error }
 func scanSegment(row rowScanner) (Segment, error) {
 	var s Segment
 	var verified sql.NullInt64
-	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified, &s.HasEvent, &s.MotionFallback); err != nil {
+	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified, &s.HasEvent, &s.MotionFallback, &s.InRing); err != nil {
 		return Segment{}, err
 	}
 	if verified.Valid {

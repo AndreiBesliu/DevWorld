@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rules"
 )
 
@@ -70,35 +69,35 @@ func (m *Manager) RunRetention(ctx context.Context) {
 		return
 	}
 	now := m.d.Now()
-	if jump := now.Sub(m.wall0) - m.d.Monotonic(); jump > clockJumpLimit {
+	// Round(0) drops Go's monotonic reading: the jump is the wall clock's.
+	if jump := now.Round(0).Sub(m.wall0) - m.d.Monotonic(); jump > clockJumpLimit {
 		m.pause(ctx, rules.StopClockJump, nil)
 		return
 	}
-	segs, err := m.d.Catalog.Segments(ctx)
-	if err != nil {
-		m.d.Log.Warn("retention segments", slog.String("error", err.Error()))
+	p, ok := m.retentionPass(ctx, now)
+	if !ok {
 		return
 	}
-	list, err := m.d.Catalog.CameraRecordings(ctx)
-	if err != nil {
-		m.d.Log.Warn("retention cameras", slog.String("error", err.Error()))
-		return
-	}
-	cams := map[string]catalog.CameraRecording{}
-	for _, c := range list {
-		cams[c.CameraID] = c
-	}
-	st, err := m.storage(ctx)
-	if err != nil {
-		m.d.Log.Warn("retention settings", slog.String("error", err.Error()))
-		return
-	}
-	p := rules.Retention(segs, cams, st.Retention, now)
 	if p.Stopped != rules.StopNone {
 		m.pause(ctx, p.Stopped, p.Delete)
 		return
 	}
 	m.evict(ctx, p.Delete, "retention")
+}
+
+// retentionPass is rules.Retention over the catalog and the settings now.
+func (m *Manager) retentionPass(ctx context.Context, now time.Time) (rules.Pass, bool) {
+	segs, err := m.d.Catalog.Segments(ctx)
+	if err != nil {
+		m.d.Log.Warn("retention segments", slog.String("error", err.Error()))
+		return rules.Pass{}, false
+	}
+	st, err := m.storage(ctx)
+	if err != nil {
+		m.d.Log.Warn("retention settings", slog.String("error", err.Error()))
+		return rules.Pass{}, false
+	}
+	return rules.Retention(segs, st.Retention, now), true
 }
 
 // pause holds a pass for ConfirmRetention and raises its alert.
@@ -122,7 +121,8 @@ func (m *Manager) PendingRetention() (string, rules.StopReason) {
 }
 
 // ConfirmRetention lets the waiting pass id go on: a braked pass deletes
-// what it held, a clock jump takes the new time as the clock's.
+// what it held and the settings now still delete (they may have changed
+// while it waited), a clock jump takes the new time as the clock's.
 func (m *Manager) ConfirmRetention(ctx context.Context, id string) error {
 	m.retMu.Lock()
 	p := m.pending
@@ -132,9 +132,23 @@ func (m *Manager) ConfirmRetention(ctx context.Context, id string) error {
 	}
 	m.pending = nil
 	if p.reason == rules.StopClockJump {
-		m.wall0 = m.d.Now().Add(-m.d.Monotonic())
+		m.wall0 = m.d.Now().Round(0).Add(-m.d.Monotonic())
 	}
-	m.evict(ctx, p.delete, "confirmed")
+	if len(p.delete) > 0 {
+		if now, ok := m.retentionPass(ctx, m.d.Now()); ok {
+			held := map[string]bool{}
+			for _, id := range p.delete {
+				held[id] = true
+			}
+			var del []string
+			for _, id := range now.Delete {
+				if held[id] {
+					del = append(del, id)
+				}
+			}
+			m.evict(ctx, del, "confirmed")
+		}
+	}
 	m.retMu.Unlock()
 	if err := m.d.Catalog.ClearAlert(ctx, AlertRetentionPaused, "", m.d.Now().UnixMilli()); err != nil {
 		return err

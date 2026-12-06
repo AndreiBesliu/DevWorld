@@ -144,6 +144,8 @@ message GetStorageStatusResponse {
   // A retention pass waits for ConfirmRetention; empty when none does.
   string pending_retention_pass = 10;
   uint64 config_revision = 11;
+  // The recordings' folder on the hub (rec/).
+  string rec_path = 12;
 }
 
 message SetLocalRetentionRequest {

@@ -643,8 +643,10 @@ type GetStorageStatusResponse struct {
 	// A retention pass waits for ConfirmRetention; empty when none does.
 	PendingRetentionPass string `protobuf:"bytes,10,opt,name=pending_retention_pass,json=pendingRetentionPass,proto3" json:"pending_retention_pass,omitempty"`
 	ConfigRevision       uint64 `protobuf:"varint,11,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The recordings' folder on the hub (rec/).
+	RecPath       string `protobuf:"bytes,12,opt,name=rec_path,json=recPath,proto3" json:"rec_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetStorageStatusResponse) Reset() {
@@ -752,6 +754,13 @@ func (x *GetStorageStatusResponse) GetConfigRevision() uint64 {
 		return x.ConfigRevision
 	}
 	return 0
+}
+
+func (x *GetStorageStatusResponse) GetRecPath() string {
+	if x != nil {
+		return x.RecPath
+	}
+	return ""
 }
 
 type SetLocalRetentionRequest struct {
@@ -1191,7 +1200,7 @@ const file_ipcam_hub_v1_recording_proto_rawDesc = "" +
 	"\x0fcontinuous_days\x18\x01 \x01(\rB\t\xbaH\x06*\x04\x18\x1e(\x01R\x0econtinuousDays\x12*\n" +
 	"\vevents_days\x18\x02 \x01(\rB\t\xbaH\x06*\x04\x18\x1e(\x01R\n" +
 	"eventsDays\"\x19\n" +
-	"\x17GetStorageStatusRequest\"\xf2\x03\n" +
+	"\x17GetStorageStatusRequest\"\x8d\x04\n" +
 	"\x18GetStorageStatusResponse\x12\x1f\n" +
 	"\vtotal_bytes\x18\x01 \x01(\x04R\n" +
 	"totalBytes\x12\x1d\n" +
@@ -1207,7 +1216,8 @@ const file_ipcam_hub_v1_recording_proto_rawDesc = "" +
 	"\x11recording_stopped\x18\t \x01(\bR\x10recordingStopped\x124\n" +
 	"\x16pending_retention_pass\x18\n" +
 	" \x01(\tR\x14pendingRetentionPass\x12'\n" +
-	"\x0fconfig_revision\x18\v \x01(\x04R\x0econfigRevision\"\x8b\x02\n" +
+	"\x0fconfig_revision\x18\v \x01(\x04R\x0econfigRevision\x12\x19\n" +
+	"\brec_path\x18\f \x01(\tR\arecPath\"\x8b\x02\n" +
 	"\x18SetLocalRetentionRequest\x12B\n" +
 	"\tretention\x18\x01 \x01(\v2\x1c.ipcam.hub.v1.LocalRetentionB\x06\xbaH\x03\xc8\x01\x01R\tretention\x12?\n" +
 	"\twhen_full\x18\x02 \x01(\x0e2\x16.ipcam.hub.v1.WhenFullB\n" +

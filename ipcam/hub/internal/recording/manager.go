@@ -117,8 +117,8 @@ type Manager struct {
 	offline map[string]*offlineState
 	cams    map[string]catalog.CameraRecording
 
-	evMu   sync.Mutex
-	evWG   sync.WaitGroup // the stopped subscriptions' tidying
+	evMu sync.Mutex
+	evWG sync.WaitGroup // the stopped subscriptions' tidying
 
 	diskMu sync.Mutex
 	disk   diskState
@@ -127,9 +127,13 @@ type Manager struct {
 	retKick chan struct{}
 	wall0   time.Time // the wall clock when Monotonic was 0
 	pending *pendingPass
-	events map[string]*camEvents
-	refs   map[string]onvif.CameraRef
-	refsAt time.Time
+	events  map[string]*camEvents
+	refs    map[string]onvif.CameraRef
+	refsAt  time.Time
+	// stopping holds the cameras whose stopped subscription is still being
+	// tidied: a new one starts only after, so the tidying cannot end its
+	// motion or clear its alert.
+	stopping map[string]bool
 }
 
 // offlineState is a recorded stream's outage.
@@ -178,8 +182,8 @@ func New(d Deps) *Manager {
 		start := time.Now()
 		d.Monotonic = func() time.Duration { return time.Since(start) }
 	}
-	return &Manager{d: d, kick: make(chan struct{}, 1), retKick: make(chan struct{}, 1), wall0: d.Now().Add(-d.Monotonic()), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
-		events: map[string]*camEvents{}, refs: map[string]onvif.CameraRef{}, disk: diskState{card: health.NewCardMonitor()}}
+	return &Manager{d: d, kick: make(chan struct{}, 1), retKick: make(chan struct{}, 1), wall0: d.Now().Round(0).Add(-d.Monotonic()), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
+		events: map[string]*camEvents{}, stopping: map[string]bool{}, refs: map[string]onvif.CameraRef{}, disk: diskState{card: health.NewCardMonitor()}}
 }
 
 // Changed tells the manager that the cameras, their settings or the live
@@ -198,6 +202,11 @@ func (m *Manager) Run(ctx context.Context) {
 	// warning was not acknowledged, or a full disk, records nothing (T40).
 	m.checkMount(ctx)
 	m.checkSpace(ctx)
+	// A motion event left open by a stop without its end would keep every
+	// later segment of its camera out of the ring.
+	if err := m.d.Catalog.EndOpenMotion(ctx, m.d.Now().UnixMilli()); err != nil {
+		m.d.Log.Warn("recording end open motion", slog.String("error", err.Error()))
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() { m.indexLoop(ctx) })
 	wg.Go(func() { m.retentionLoop(ctx) })
@@ -385,23 +394,29 @@ func (m *Manager) step(ctx context.Context, cam string, s *offlineState, now tim
 	}
 	rs := m.d.Recorder.Status(ctx, recorder.CameraID(cam), recorder.ProfileMain)
 	grew := now.Add(-time.Duration(rs.LastPartAgoMs) * time.Millisecond)
+	var at time.Time
 	switch {
 	case rs.LastPartAgoMs >= 0 && !grew.Before(s.liveAgain):
-		m.closeGap(ctx, cam, grew)
+		at = grew
 	case now.Sub(s.liveAgain) >= resumeWait:
-		m.closeGap(ctx, cam, s.liveAgain)
+		at = s.liveAgain
 	default:
 		return
+	}
+	if !m.closeGap(ctx, cam, at) {
+		return // tried again at the next tick
 	}
 	s.gapOpen, s.liveAgain = false, time.Time{}
 }
 
-func (m *Manager) closeGap(ctx context.Context, cam string, at time.Time) {
+// closeGap closes cam's open gap at at, and reports whether it did.
+func (m *Manager) closeGap(ctx context.Context, cam string, at time.Time) bool {
 	if err := m.d.Catalog.CloseGap(ctx, cam, string(recorder.ProfileMain), at.UnixMilli()); err != nil {
 		m.d.Log.Warn("recording close gap", slog.String("camera_id", cam), slog.String("error", err.Error()))
-		return
+		return false
 	}
 	m.d.Log.Info("camera back online", slog.String("camera_id", cam))
+	return true
 }
 
 // indexLoop indexes each closed segment once (§8.4 step 2).

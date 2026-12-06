@@ -88,12 +88,19 @@ func (m *Manager) syncEvents(ctx context.Context, cams map[string]catalog.Camera
 		if !wanted || !c.Enabled || c.Mode != catalog.ModeMotion || !has || ref != ce.ref {
 			ce.cancel()
 			delete(m.events, id)
-			m.evWG.Go(func() { m.stopped(ctx, id, ce) })
+			m.stopping[id] = true
+			m.evWG.Go(func() {
+				m.stopped(ctx, id, ce)
+				m.evMu.Lock()
+				delete(m.stopping, id)
+				m.evMu.Unlock()
+				m.Changed()
+			})
 		}
 	}
 	for id, c := range cams {
 		ref, has := m.refs[id]
-		if _, running := m.events[id]; running || !has || !c.Enabled || c.Mode != catalog.ModeMotion {
+		if _, running := m.events[id]; running || m.stopping[id] || !has || !c.Enabled || c.Mode != catalog.ModeMotion {
 			continue
 		}
 		sctx, cancel := context.WithCancel(ctx)
@@ -270,6 +277,9 @@ func (m *Manager) markClosed(ctx context.Context, sc closedSegment) {
 	if c.Mode != catalog.ModeMotion {
 		return
 	}
+	if err := m.d.Catalog.MarkRing(ctx, sc.cam, sc.startMs, sc.endMs); err != nil {
+		m.d.Log.Warn("recording mark ring", slog.String("camera_id", sc.cam), slog.String("error", err.Error()))
+	}
 	pre, post := int64(c.PreRollS)*1000, int64(c.PostRollS)*1000
 	if err := m.d.Catalog.MarkEventSegments(ctx, sc.cam, pre, post, sc.startMs-1); err != nil {
 		m.d.Log.Warn("recording mark segments", slog.String("camera_id", sc.cam), slog.String("error", err.Error()))
@@ -333,15 +343,21 @@ func (m *Manager) health(component string, state hubv1.ComponentState, detail st
 	}
 }
 
-// stopEvents stops every subscription and waits for them.
+// stopEvents stops every subscription, ends its camera's open motion and
+// waits for them.
 func (m *Manager) stopEvents() {
 	m.evMu.Lock()
 	all := m.events
 	m.events = map[string]*camEvents{}
 	m.evMu.Unlock()
-	for _, ce := range all {
+	for id, ce := range all {
 		ce.cancel()
 		<-ce.done
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		if err := m.d.Catalog.EndMotion(ctx, id, m.d.Now().UnixMilli()); err != nil {
+			m.d.Log.Warn("recording end motion", slog.String("camera_id", id), slog.String("error", err.Error()))
+		}
+		cancel()
 	}
 	m.evWG.Wait()
 }
