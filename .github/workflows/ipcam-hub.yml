@@ -1,6 +1,6 @@
 name: ipcam-hub
 
-# The Phase 1 hub (plans F1-01 2026-11-29-phase1-01-contract-and-hubd.md and F1-03 live LAN): ipcam-hub serve
+# The Phase 1 hub (plans F1-01 2026-11-29-phase1-01-contract-and-hubd.md, F1-03 live LAN and F1-04 recording): ipcam-hub serve
 # and its packages, and the generated Go contract, on Linux and Windows. The whole hub
 # module's tests, the recorder's and the uploads' with their MediaMTX fork and media,
 # keep running in ipcam-spike-recording and ipcam-spike-upload; this workflow vets the
@@ -57,7 +57,8 @@ jobs:
         ./hub/internal/audit/... ./hub/internal/cameras/... ./hub/internal/catalog/... ./hub/internal/config/...
         ./hub/internal/crypto/... ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/lanapi/...
         ./hub/internal/live/... ./hub/internal/logging/... ./hub/internal/pairing/... ./hub/internal/rpc/...
-        ./hub/internal/rtcbridge/... ./hub/internal/session/... ./contract/gen/go/...
+        ./hub/internal/recording/... ./hub/internal/rtcbridge/... ./hub/internal/rules/... ./hub/internal/session/...
+        ./contract/gen/go/...
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +70,21 @@ jobs:
             ipcam/hub/go.sum
             ipcam/contract/gen/go/go.sum
             ipcam/tools/go.sum
+            ipcam/hub/third_party/mediamtx/go.sum
+      - name: Build the MediaMTX fork
+        # serve's recording tests (F1-04) run the fork; the e2e tests need it.
+        id: fork-build
+        working-directory: ipcam/hub/third_party/mediamtx
+        env:
+          GOWORK: 'off'
+        run: |
+          set -o pipefail
+          exe=""
+          [[ "${RUNNER_OS}" == Windows ]] && exe=".exe"
+          {
+            go build -o "${RUNNER_TEMP}/bin/mediamtx${exe}" . &&
+              echo "MEDIAMTX_BIN=${RUNNER_TEMP}/bin/mediamtx${exe}" >> "${GITHUB_ENV}"
+          } 2>&1 | tee "${RUNNER_TEMP}/fork-build.log"
       - name: Vet
         id: vet
         run: |
@@ -86,6 +102,9 @@ jobs:
         # Linux runner has; the Windows job runs the same tests without it, as the spike
         # workflows do.
         id: test
+        env:
+          # The recording tests fail instead of skipping without the fork.
+          RECSPIKE_REQUIRE_MEDIAMTX: '1'
         run: |
           set -o pipefail
           race=()

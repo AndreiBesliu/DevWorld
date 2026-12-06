@@ -50,6 +50,9 @@ type Deps struct {
 	Live     Live
 	Restream Restream
 	RecDir   string // <data>/rec, the root of the segments' catalog paths
+	// SegmentSecs is the segments' length; 0 is the spec's 300 s. Tests
+	// shorten it.
+	SegmentSecs int
 	// StateDir is <data>/state, which holds reserve.bin; "" keeps none.
 	StateDir string
 	// ReserveBytes is reserve.bin's size; 512 MiB by default.
@@ -191,6 +194,10 @@ func (m *Manager) Changed() {
 // Run applies the jobs, indexes the closed segments and watches the
 // recorded streams until ctx is done.
 func (m *Manager) Run(ctx context.Context) {
+	// The disk's state comes before the first jobs: an SD card whose
+	// warning was not acknowledged, or a full disk, records nothing (T40).
+	m.checkMount(ctx)
+	m.checkSpace(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { m.indexLoop(ctx) })
 	wg.Go(func() { m.retentionLoop(ctx) })
@@ -203,6 +210,7 @@ func (m *Manager) Run(ctx context.Context) {
 			m.syncEvents(ctx, cams, force)
 		}
 		m.watchOffline(ctx, m.d.Now())
+		m.recorderHealth(ctx)
 		force = false
 		select {
 		case <-ctx.Done():
@@ -240,6 +248,9 @@ func (m *Manager) jobs(cams []catalog.CameraRecording, disk rules.DiskState) []r
 	for _, id := range rules.Jobs(cams, applied, disk) {
 		j := recorder.NewJob(recorder.CameraID(id), recorder.ProfileMain, m.d.Restream.URL(id, live.ProfileMain), nil)
 		j.PadLowBitrate = byID[id].MinPowerLoss
+		if m.d.SegmentSecs > 0 {
+			j.SegmentSecs = m.d.SegmentSecs
+		}
 		jobs = append(jobs, j)
 	}
 	return jobs
@@ -289,6 +300,32 @@ func (m *Manager) applyJobs(ctx context.Context) (map[string]catalog.CameraRecor
 	m.mu.Unlock()
 	m.d.Log.Info("recording jobs applied", slog.Int("streams", len(jobs)))
 	return cams, true
+}
+
+// recorderHealth sets component recorder (§13.1): OK while each recorded
+// stream whose camera is live writes a part within 3 s and closes a
+// segment within 330 s, DEGRADED past either, DOWN when one wrote no part
+// for 10 s.
+func (m *Manager) recorderHealth(ctx context.Context) {
+	m.mu.Lock()
+	jobs := slices.Clone(m.applied)
+	m.mu.Unlock()
+	state, detail := hubv1.ComponentState_COMPONENT_STATE_OK, ""
+	for _, j := range jobs {
+		if m.d.Live.Status(string(j.Cam), live.ProfileMain).State != live.StateLive {
+			continue // a camera_offline gap, not the recorder's fault
+		}
+		rs := m.d.Recorder.Status(ctx, j.Cam, j.Profile)
+		switch {
+		case !rs.Running || rs.LastPartAgoMs < 0:
+			// Starting: MediaMTX has not written this stream's first part yet.
+		case rs.LastPartAgoMs > 10_000:
+			state, detail = hubv1.ComponentState_COMPONENT_STATE_DOWN, "no_part"
+		case (rs.LastPartAgoMs >= 3000 || rs.LastSegmentAgoMs >= 330_000) && state == hubv1.ComponentState_COMPONENT_STATE_OK:
+			state, detail = hubv1.ComponentState_COMPONENT_STATE_DEGRADED, "slow"
+		}
+	}
+	m.health("recorder", state, detail)
 }
 
 // watchOffline opens a camera_offline gap for each recorded stream that has

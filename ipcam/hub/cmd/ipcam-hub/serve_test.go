@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,10 @@ func startServe(t *testing.T, data string, extra ...string) *runningHub {
 	h := &runningHub{stop: cancel, code: make(chan int, 1), stderr: &syncBuffer{}}
 	ready := make(chan servePorts, 1)
 	args := append([]string{"--data", data, "--debug-listen", "127.0.0.1:0", "--lan-port", "0", "--ice-port", "0", "--no-mdns"}, extra...)
+	if !slices.Contains(extra, "--mediamtx") {
+		// Recording needs the MediaMTX fork: only the recording tests run it.
+		args = append(args, "--no-record")
+	}
 	go func() {
 		h.code <- serve(ctx, args, h.stderr, func(p servePorts) { ready <- p })
 	}()

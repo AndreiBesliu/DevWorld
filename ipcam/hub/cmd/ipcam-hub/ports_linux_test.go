@@ -15,18 +15,44 @@ import (
 // ownSockets are the inodes of this process's sockets.
 func ownSockets(t *testing.T) map[string]bool {
 	t.Helper()
-	fds, err := os.ReadDir("/proc/self/fd")
-	if err != nil {
-		t.Fatal(err)
-	}
 	out := map[string]bool{}
-	for _, fd := range fds {
-		link, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name()))
+	for _, pid := range append([]string{"self"}, childPIDs("self")...) {
+		dir := filepath.Join("/proc", pid, "fd")
+		fds, err := os.ReadDir(dir)
+		if err != nil {
+			if pid == "self" {
+				t.Fatal(err)
+			}
+			continue // the child ended
+		}
+		for _, fd := range fds {
+			link, err := os.Readlink(filepath.Join(dir, fd.Name()))
+			if err != nil {
+				continue
+			}
+			if inode, ok := strings.CutPrefix(link, "socket:["); ok {
+				out[strings.TrimSuffix(inode, "]")] = true
+			}
+		}
+	}
+	return out
+}
+
+// childPIDs lists pid's descendants, MediaMTX among them, from each of its
+// threads' children files.
+func childPIDs(pid string) []string {
+	tasks, err := os.ReadDir(filepath.Join("/proc", pid, "task"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, task := range tasks {
+		b, err := os.ReadFile(filepath.Join("/proc", pid, "task", task.Name(), "children")) //nolint:gosec // G304: procfs
 		if err != nil {
 			continue
 		}
-		if inode, ok := strings.CutPrefix(link, "socket:["); ok {
-			out[strings.TrimSuffix(inode, "]")] = true
+		for _, c := range strings.Fields(string(b)) {
+			out = append(append(out, c), childPIDs(c)...)
 		}
 	}
 	return out
@@ -102,7 +128,7 @@ func TestPorts_OnlySpecPortsOnLAN(t *testing.T) {
 		t.Skipf("the test process already holds LAN sockets %v", before)
 	}
 	data := t.TempDir()
-	h := startServe(t, data, "--lan-port", "7443", "--ice-port", "7445", "--no-mdns=false")
+	h := startServe(t, data, append([]string{"--lan-port", "7443", "--ice-port", "7445", "--no-mdns=false"}, recordArgs(t)...)...)
 	got := lanPorts(t)
 	want := []string{"5353/udp", "7443/tcp", "7445/udp"}
 	if !slices.Equal(got, want) {

@@ -243,4 +243,15 @@ Tot nu se vede nimic în aplicație: ecranele vin în F1-06. Redarea, miniaturil
 
 ## Abateri de la plan, în timpul execuției
 
-(se completează la execuție)
+- **Restream (Task 3):** un cititor se încheie după 2 s fără cadre sau la o ruptură de ceas, ca MediaMTX să se reconecteze curat.
+- **Joburi (Task 4):** `rules.Jobs` întoarce ID-urile camerelor, iar managerul construiește joburile recorderului. În indexul de părți, `Key` înseamnă „conține un sample de sincronizare”.
+- **Evenimente (Task 5):** `events.Event` nu poartă ora camerei, așa că începutul unui eveniment e ora la care l-a primit hub-ul. Limita de ceas e respectată prin construcție.
+- **Retenție (Task 6):** un rând evacuat e șters abia după ce fișierul lui a dispărut, ca o cădere între cele două să nu lase fișiere orfane. Pragul „ultima oră” se numește `NewestSpan`.
+- **Card SD (Task 7):** `cardsampler` și codul de card din c1 nu au fost mutate. `recording` are propria buclă de probă cu `health.CardMonitor`. Proba `dm-flakey` e înlocuită în CI de o probă injectabilă. `Cleanup` nu primește `now`. Stările componentelor folosesc DOWN, pentru că FAILED nu există în contract.
+- **RecordingService (Task 8):** `SetLocalRetention` cere doar `STORAGE_ADMIN`, fiindcă harta de permisiuni are o singură permisiune pe procedură. Estimarea adaugă umplutura doar la înregistrarea criptată, deci în Faza 1 arată ≈ 2,8 GB/zi la 256 kbps.
+- **Serve (Task 9):**
+  - Starea discului (card SD, disc plin) e citită înainte de primele joburi. Altfel, testul `TestE2E_SDCardGate` a arătat că se înregistrau 5 s pe card înainte de confirmare.
+  - Testele e2e folosesc segmente de 2 s (`--test-segment-secs`), nu de 10 s.
+  - `TestE2E_MotionRing`, `TestE2E_MediaMTXRestart`, `TestE2E_KillNine` și `TestE2E_ReconcileAbortsOnSwappedDisk` nu sunt în `cmd/ipcam-hub`. Inelul e acoperit de testele din `recording` (`TestEvents_*`, testele de retenție). Repornirea MediaMTX, kill -9 și reconcilierea oprită sunt acoperite de testele recorderului din c1, care rulează în `ipcam-spike-recording`. În serve, reconcilierea oprită ridică alerta `reconcile_aborted` și pune componenta `recorder` pe DOWN.
+  - Sentinela pentru credențialele camerei la înregistrare e un test separat, `TestSentinel_Recording`, care verifică `state/run/`, catalogul, logurile și stderr.
+  - `TestPorts_OnlySpecPortsOnLAN` și `TestSentinel_PairingSecretAndKeys` rulează cu înregistrarea pornită când există `MEDIAMTX_BIN` (în CI). Testul de porturi numără și socket-urile proceselor copil.

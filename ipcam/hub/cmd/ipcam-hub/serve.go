@@ -42,7 +42,7 @@ import (
 // exitUsage is serve's exit code for bad flags.
 const exitUsage = 2
 
-const serveUsage = "ipcam-hub serve --data <dir> [--debug-listen 127.0.0.1:<port>] [--lan-port 7443] [--ice-port 7445] [--no-mdns]"
+const serveUsage = "ipcam-hub serve --data <dir> [--debug-listen 127.0.0.1:<port>] [--lan-port 7443] [--ice-port 7445] [--no-mdns] [--mediamtx <path>] [--no-record]"
 
 // backupHour is the local hour of the daily catalog backup (§4.6).
 const backupHour = 3
@@ -79,6 +79,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready func(serv
 	flags.IntVar(&o.lanPort, "lan-port", lanapi.DefaultPort, "the LAN API's TCP port; 0 picks one")
 	flags.IntVar(&o.icePort, "ice-port", session.DefaultICEPort, "the live sessions' ICE UDP port; 0 picks one")
 	noMDNS := flags.Bool("no-mdns", false, "neither announce the hub nor resolve .local candidates")
+	flags.StringVar(&o.record.mediamtx, "mediamtx", "", "the MediaMTX fork's binary; next to ipcam-hub by default")
+	flags.BoolVar(&o.record.off, "no-record", false, "record nothing: no restream, no MediaMTX")
+	flags.IntVar(&o.record.segmentSecs, "test-segment-secs", 0, "the segments' length in seconds, for tests; 0 is 300")
+	flags.BoolVar(&o.record.sdCard, "test-sd-card", false, "take rec/ for an SD card, for tests")
 	if err := flags.Parse(args); err != nil || *dataDir == "" || flags.NArg() != 0 ||
 		o.lanPort < 0 || o.lanPort > 65535 || o.icePort < 0 || o.icePort > 65535 {
 		_, _ = fmt.Fprintln(stderr, "usage: "+serveUsage)
@@ -171,6 +175,7 @@ type hubd struct {
 	lanCancel context.CancelFunc
 	lanDone   *sync.WaitGroup
 	streams   chan struct{} // a change of the cameras' streams
+	recording *recordingParts
 	ln        net.Listener
 	srv       *http.Server
 	cancel    context.CancelFunc // the backup loop's
@@ -190,6 +195,7 @@ type startOptions struct {
 	lanPort, icePort int
 	mdns             bool
 	stderr           io.Writer
+	record           recordOptions
 }
 
 // start opens the hub's parts and returns the step that failed.
@@ -234,7 +240,7 @@ func (h *hubd) start(ctx context.Context, o startOptions) (step string, err erro
 		},
 		Log: h.log,
 	}
-	if step, err := h.startLive(ctx, o, sealer, deps); err != nil {
+	if step, err := h.startLive(ctx, o, sealer, &deps); err != nil {
 		return step, err
 	}
 
@@ -346,6 +352,7 @@ func (h *hubd) stop() {
 	if h.sess != nil {
 		h.sess.Shutdown()
 	}
+	h.recording.stop()
 	if h.live != nil {
 		h.live.Close()
 	}

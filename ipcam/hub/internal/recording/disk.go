@@ -113,7 +113,6 @@ func (m *Manager) DiskStatus() DiskStatus {
 func (m *Manager) diskLoop(ctx context.Context) {
 	t := time.NewTicker(diskTick)
 	defer t.Stop()
-	m.checkSpace(ctx)
 	for n := 1; ; n++ {
 		select {
 		case <-ctx.Done():
