@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,10 @@ func TestResume_CrashRestartBacksOff(t *testing.T) {
 	failFile := filepath.Join(t.TempDir(), "fail")
 	res := r.start([]string{spiketest.FakeFailStartEnv + "=" + failFile}, "resume")
 	until(t, time.Minute, "resume's hub", func() bool { return len(r.startsBy(res.cmd.Process.Pid)) == 1 })
+	// Kill the hub only once it is ready: a hub killed before its ready
+	// event is a failed start, not a crash, and resume rightly reports it
+	// as an error instead.
+	until(t, time.Minute, "resume's server", func() bool { code, _ := r.get("/spike/v1/status"); return code == http.StatusOK })
 	first := r.startsBy(res.cmd.Process.Pid)[0].PID
 	if err := os.WriteFile(failFile, nil, 0o600); err != nil {
 		t.Fatal(err)
