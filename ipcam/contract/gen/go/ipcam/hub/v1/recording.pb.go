@@ -1034,6 +1034,122 @@ func (*ConfirmRetentionResponse) Descriptor() ([]byte, []int) {
 	return file_ipcam_hub_v1_recording_proto_rawDescGZIP(), []int{14}
 }
 
+// StorageSettings are the local storage settings as the hub stores them,
+// and the diff of their changes.
+type StorageSettings struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Retention          *LocalRetention        `protobuf:"bytes,1,opt,name=retention,proto3" json:"retention,omitempty"`
+	WhenFull           WhenFull               `protobuf:"varint,2,opt,name=when_full,json=whenFull,proto3,enum=ipcam.hub.v1.WhenFull" json:"when_full,omitempty"`
+	SdCardAcknowledged bool                   `protobuf:"varint,3,opt,name=sd_card_acknowledged,json=sdCardAcknowledged,proto3" json:"sd_card_acknowledged,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *StorageSettings) Reset() {
+	*x = StorageSettings{}
+	mi := &file_ipcam_hub_v1_recording_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageSettings) ProtoMessage() {}
+
+func (x *StorageSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_hub_v1_recording_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageSettings.ProtoReflect.Descriptor instead.
+func (*StorageSettings) Descriptor() ([]byte, []int) {
+	return file_ipcam_hub_v1_recording_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StorageSettings) GetRetention() *LocalRetention {
+	if x != nil {
+		return x.Retention
+	}
+	return nil
+}
+
+func (x *StorageSettings) GetWhenFull() WhenFull {
+	if x != nil {
+		return x.WhenFull
+	}
+	return WhenFull_WHEN_FULL_UNSPECIFIED
+}
+
+func (x *StorageSettings) GetSdCardAcknowledged() bool {
+	if x != nil {
+		return x.SdCardAcknowledged
+	}
+	return false
+}
+
+// RetentionConfirmed is the audit detail of a ConfirmRetention.
+type RetentionConfirmed struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	PassId string                 `protobuf:"bytes,1,opt,name=pass_id,json=passId,proto3" json:"pass_id,omitempty"`
+	// "brake" or "clock_jump".
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RetentionConfirmed) Reset() {
+	*x = RetentionConfirmed{}
+	mi := &file_ipcam_hub_v1_recording_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RetentionConfirmed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RetentionConfirmed) ProtoMessage() {}
+
+func (x *RetentionConfirmed) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_hub_v1_recording_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RetentionConfirmed.ProtoReflect.Descriptor instead.
+func (*RetentionConfirmed) Descriptor() ([]byte, []int) {
+	return file_ipcam_hub_v1_recording_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *RetentionConfirmed) GetPassId() string {
+	if x != nil {
+		return x.PassId
+	}
+	return ""
+}
+
+func (x *RetentionConfirmed) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 var File_ipcam_hub_v1_recording_proto protoreflect.FileDescriptor
 
 const file_ipcam_hub_v1_recording_proto_rawDesc = "" +
@@ -1106,7 +1222,14 @@ const file_ipcam_hub_v1_recording_proto_rawDesc = "" +
 	"\x0fconfig_revision\x18\x01 \x01(\x04R\x0econfigRevision\"<\n" +
 	"\x17ConfirmRetentionRequest\x12!\n" +
 	"\apass_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06passId\"\x1a\n" +
-	"\x18ConfirmRetentionResponse*\x81\x01\n" +
+	"\x18ConfirmRetentionResponse\"\xb4\x01\n" +
+	"\x0fStorageSettings\x12:\n" +
+	"\tretention\x18\x01 \x01(\v2\x1c.ipcam.hub.v1.LocalRetentionR\tretention\x123\n" +
+	"\twhen_full\x18\x02 \x01(\x0e2\x16.ipcam.hub.v1.WhenFullR\bwhenFull\x120\n" +
+	"\x14sd_card_acknowledged\x18\x03 \x01(\bR\x12sdCardAcknowledged\"E\n" +
+	"\x12RetentionConfirmed\x12\x17\n" +
+	"\apass_id\x18\x01 \x01(\tR\x06passId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason*\x81\x01\n" +
 	"\rRecordingMode\x12\x1e\n" +
 	"\x1aRECORDING_MODE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19RECORDING_MODE_CONTINUOUS\x10\x01\x12\x19\n" +
@@ -1138,7 +1261,7 @@ func file_ipcam_hub_v1_recording_proto_rawDescGZIP() []byte {
 }
 
 var file_ipcam_hub_v1_recording_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_ipcam_hub_v1_recording_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_ipcam_hub_v1_recording_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_ipcam_hub_v1_recording_proto_goTypes = []any{
 	(RecordingMode)(0),                       // 0: ipcam.hub.v1.RecordingMode
 	(WhenFull)(0),                            // 1: ipcam.hub.v1.WhenFull
@@ -1157,6 +1280,8 @@ var file_ipcam_hub_v1_recording_proto_goTypes = []any{
 	(*AcknowledgeSdCardWarningResponse)(nil), // 14: ipcam.hub.v1.AcknowledgeSdCardWarningResponse
 	(*ConfirmRetentionRequest)(nil),          // 15: ipcam.hub.v1.ConfirmRetentionRequest
 	(*ConfirmRetentionResponse)(nil),         // 16: ipcam.hub.v1.ConfirmRetentionResponse
+	(*StorageSettings)(nil),                  // 17: ipcam.hub.v1.StorageSettings
+	(*RetentionConfirmed)(nil),               // 18: ipcam.hub.v1.RetentionConfirmed
 }
 var file_ipcam_hub_v1_recording_proto_depIdxs = []int32{
 	0,  // 0: ipcam.hub.v1.RecordingConfig.mode:type_name -> ipcam.hub.v1.RecordingMode
@@ -1168,23 +1293,25 @@ var file_ipcam_hub_v1_recording_proto_depIdxs = []int32{
 	1,  // 6: ipcam.hub.v1.GetStorageStatusResponse.when_full:type_name -> ipcam.hub.v1.WhenFull
 	8,  // 7: ipcam.hub.v1.SetLocalRetentionRequest.retention:type_name -> ipcam.hub.v1.LocalRetention
 	1,  // 8: ipcam.hub.v1.SetLocalRetentionRequest.when_full:type_name -> ipcam.hub.v1.WhenFull
-	4,  // 9: ipcam.hub.v1.RecordingService.GetRecordingConfig:input_type -> ipcam.hub.v1.GetRecordingConfigRequest
-	6,  // 10: ipcam.hub.v1.RecordingService.SetRecordingMode:input_type -> ipcam.hub.v1.SetRecordingModeRequest
-	9,  // 11: ipcam.hub.v1.RecordingService.GetStorageStatus:input_type -> ipcam.hub.v1.GetStorageStatusRequest
-	11, // 12: ipcam.hub.v1.RecordingService.SetLocalRetention:input_type -> ipcam.hub.v1.SetLocalRetentionRequest
-	13, // 13: ipcam.hub.v1.RecordingService.AcknowledgeSdCardWarning:input_type -> ipcam.hub.v1.AcknowledgeSdCardWarningRequest
-	15, // 14: ipcam.hub.v1.RecordingService.ConfirmRetention:input_type -> ipcam.hub.v1.ConfirmRetentionRequest
-	5,  // 15: ipcam.hub.v1.RecordingService.GetRecordingConfig:output_type -> ipcam.hub.v1.GetRecordingConfigResponse
-	7,  // 16: ipcam.hub.v1.RecordingService.SetRecordingMode:output_type -> ipcam.hub.v1.SetRecordingModeResponse
-	10, // 17: ipcam.hub.v1.RecordingService.GetStorageStatus:output_type -> ipcam.hub.v1.GetStorageStatusResponse
-	12, // 18: ipcam.hub.v1.RecordingService.SetLocalRetention:output_type -> ipcam.hub.v1.SetLocalRetentionResponse
-	14, // 19: ipcam.hub.v1.RecordingService.AcknowledgeSdCardWarning:output_type -> ipcam.hub.v1.AcknowledgeSdCardWarningResponse
-	16, // 20: ipcam.hub.v1.RecordingService.ConfirmRetention:output_type -> ipcam.hub.v1.ConfirmRetentionResponse
-	15, // [15:21] is the sub-list for method output_type
-	9,  // [9:15] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	8,  // 9: ipcam.hub.v1.StorageSettings.retention:type_name -> ipcam.hub.v1.LocalRetention
+	1,  // 10: ipcam.hub.v1.StorageSettings.when_full:type_name -> ipcam.hub.v1.WhenFull
+	4,  // 11: ipcam.hub.v1.RecordingService.GetRecordingConfig:input_type -> ipcam.hub.v1.GetRecordingConfigRequest
+	6,  // 12: ipcam.hub.v1.RecordingService.SetRecordingMode:input_type -> ipcam.hub.v1.SetRecordingModeRequest
+	9,  // 13: ipcam.hub.v1.RecordingService.GetStorageStatus:input_type -> ipcam.hub.v1.GetStorageStatusRequest
+	11, // 14: ipcam.hub.v1.RecordingService.SetLocalRetention:input_type -> ipcam.hub.v1.SetLocalRetentionRequest
+	13, // 15: ipcam.hub.v1.RecordingService.AcknowledgeSdCardWarning:input_type -> ipcam.hub.v1.AcknowledgeSdCardWarningRequest
+	15, // 16: ipcam.hub.v1.RecordingService.ConfirmRetention:input_type -> ipcam.hub.v1.ConfirmRetentionRequest
+	5,  // 17: ipcam.hub.v1.RecordingService.GetRecordingConfig:output_type -> ipcam.hub.v1.GetRecordingConfigResponse
+	7,  // 18: ipcam.hub.v1.RecordingService.SetRecordingMode:output_type -> ipcam.hub.v1.SetRecordingModeResponse
+	10, // 19: ipcam.hub.v1.RecordingService.GetStorageStatus:output_type -> ipcam.hub.v1.GetStorageStatusResponse
+	12, // 20: ipcam.hub.v1.RecordingService.SetLocalRetention:output_type -> ipcam.hub.v1.SetLocalRetentionResponse
+	14, // 21: ipcam.hub.v1.RecordingService.AcknowledgeSdCardWarning:output_type -> ipcam.hub.v1.AcknowledgeSdCardWarningResponse
+	16, // 22: ipcam.hub.v1.RecordingService.ConfirmRetention:output_type -> ipcam.hub.v1.ConfirmRetentionResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_ipcam_hub_v1_recording_proto_init() }
@@ -1198,7 +1325,7 @@ func file_ipcam_hub_v1_recording_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipcam_hub_v1_recording_proto_rawDesc), len(file_ipcam_hub_v1_recording_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   15,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

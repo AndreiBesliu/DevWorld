@@ -16,6 +16,7 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/config"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recorder"
@@ -61,6 +62,11 @@ type Deps struct {
 	SDCard, ReadOnly func() bool
 	// ProbeFile writes and fsyncs the SD card's probe and times it.
 	ProbeFile func(path string) (time.Duration, error)
+	// Config is the revisioned configuration that the settings' changes go
+	// through (CTR-17), and Audit what audits a confirmed retention pass;
+	// both are needed only by the RecordingService methods.
+	Config *config.Store
+	Audit  Auditor
 	// Storage gives the storage settings; nil keeps the defaults.
 	Storage func(ctx context.Context) (Storage, error)
 	// EventSources are the cameras with events and their logins

@@ -173,3 +173,18 @@ message ConfirmRetentionRequest {
 }
 
 message ConfirmRetentionResponse {}
+
+// StorageSettings are the local storage settings as the hub stores them,
+// and the diff of their changes.
+message StorageSettings {
+  LocalRetention retention = 1;
+  WhenFull when_full = 2;
+  bool sd_card_acknowledged = 3;
+}
+
+// RetentionConfirmed is the audit detail of a ConfirmRetention.
+message RetentionConfirmed {
+  string pass_id = 1;
+  // "brake" or "clock_jump".
+  string reason = 2;
+}
