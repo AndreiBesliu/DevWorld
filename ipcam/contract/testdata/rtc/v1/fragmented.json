@@ -1,0 +1,63 @@
+{
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "callId": "5",
+        "open": {
+          "procedure": "/ipcam.test.v1.TestService/Big",
+          "metadata": {
+            "correlation-id": "0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f"
+          },
+          "timeout": "15s"
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "5",
+        "message": ""
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "callId": "5",
+        "halfClose": {}
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "5",
+        "message": "paWlpaWlpaWlpaWlpaWlpQ==",
+        "continued": true
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "5",
+        "message": "paWlpaWlpaWlpaWlpaWlpQ==",
+        "continued": true
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "5",
+        "message": "paWlpaWlpaU="
+      }
+    },
+    {
+      "from": "hub",
+      "frame": {
+        "callId": "5",
+        "close": {
+          "status": {}
+        }
+      }
+    }
+  ]
+}

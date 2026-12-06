@@ -67,7 +67,11 @@ func (p *prober) step(check hubv1.ProbeCheck, state hubv1.ProbeState, reason, gu
 
 // save writes what the probe learned so far.
 func (p *prober) save(ctx context.Context) error {
-	return p.s.d.Catalog.WithTx(ctx, func(tx *sql.Tx) error { return saveObserved(ctx, tx, p.c) })
+	if err := p.s.d.Catalog.WithTx(ctx, func(tx *sql.Tx) error { return saveObserved(ctx, tx, p.c) }); err != nil {
+		return err
+	}
+	p.s.streamsChanged()
+	return nil
 }
 
 // Probe runs §8.2's checks on camera id, in order: auth, clock, streams,
@@ -581,5 +585,6 @@ func (s *Service) ApplyStreamProfile(ctx context.Context, actor, id string, cons
 	if err != nil {
 		return nil, 0, err
 	}
+	s.streamsChanged()
 	return info, rev, nil
 }

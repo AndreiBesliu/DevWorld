@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Împerechere hub</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+pre { font-family: monospace; line-height: 1; font-size: 8px; letter-spacing: 0; }
+.fp { font-family: monospace; font-size: 1.2em; }
+</style>
+</head>
+<body>
+<h1>Împerechează hub-ul</h1>
+<p>Scanează codul din aplicație. Codul e valabil până la {{.Expires}}.</p>
+<pre>{{.QR}}</pre>
+<p>Amprenta hub-ului: <span class="fp">{{.Fingerprint}}</span></p>
+<p>Verifică în aplicație că amprenta e aceeași.</p>
+</body>
+</html>
