@@ -58,6 +58,13 @@ type Deps struct {
 	// Health is told each camera's events health, as component
 	// "events/<camera_id>" (§13.1); nil tells nobody.
 	Health func(component string, state hubv1.ComponentState, detail string)
+	// Retention gives the local retention settings; nil keeps the
+	// defaults.
+	Retention func(ctx context.Context) (rules.LocalRetention, error)
+	// Monotonic is the time since the manager's start on the monotonic
+	// clock; time.Since of New's time by default. A test fakes a clock jump
+	// with it.
+	Monotonic func() time.Duration
 	// NewID makes event and alert ids; UUIDv7 by default.
 	NewID func() string
 	Now   func() time.Time
@@ -88,6 +95,11 @@ type Manager struct {
 
 	evMu   sync.Mutex
 	evWG   sync.WaitGroup // the stopped subscriptions' tidying
+
+	retMu   sync.Mutex
+	retKick chan struct{}
+	wall0   time.Time // the wall clock when Monotonic was 0
+	pending *pendingPass
 	events map[string]*camEvents
 	refs   map[string]onvif.CameraRef
 	refsAt time.Time
@@ -118,7 +130,11 @@ func New(d Deps) *Manager {
 			return events.Subscribe(ctx, cam, opts)
 		}
 	}
-	return &Manager{d: d, kick: make(chan struct{}, 1), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
+	if d.Monotonic == nil {
+		start := time.Now()
+		d.Monotonic = func() time.Duration { return time.Since(start) }
+	}
+	return &Manager{d: d, kick: make(chan struct{}, 1), retKick: make(chan struct{}, 1), wall0: d.Now().Add(-d.Monotonic()), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
 		events: map[string]*camEvents{}, refs: map[string]onvif.CameraRef{}}
 }
 
@@ -136,6 +152,7 @@ func (m *Manager) Changed() {
 func (m *Manager) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.indexLoop(ctx) })
+	wg.Go(func() { m.retentionLoop(ctx) })
 	t := time.NewTicker(tickInterval)
 	defer t.Stop()
 	force := true

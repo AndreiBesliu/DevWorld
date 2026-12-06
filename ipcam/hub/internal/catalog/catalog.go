@@ -52,6 +52,9 @@ const (
 	StateWriting  = "writing"
 	StateComplete = "complete"
 	StateLost     = "lost" // its file is gone
+	// StateEvicted is a segment that retention or the cleanup deletes: its
+	// file goes next, then its row (F1-04).
+	StateEvicted = "evicted"
 )
 
 // Segment is a recorded segment. Path is relative to rec/, with "/".
@@ -769,13 +772,15 @@ func Diff(segs []Segment, files []FileFact) ReconcileDiff {
 		switch {
 		case !ok:
 			d.Added = append(d.Added, f.Path)
+		case s.State == StateEvicted:
+			// Its file is being deleted: it stays evicted.
 		case s.State != StateComplete || s.Bytes != f.Bytes || s.Encrypted != f.Encrypted ||
 			(f.EndMs != 0 && (s.StartMs != f.StartMs || s.EndMs != f.EndMs)):
 			d.Updated = append(d.Updated, f.Path)
 		}
 	}
 	for _, s := range segs {
-		if !seen[s.Path] && s.State != StateLost {
+		if !seen[s.Path] && s.State != StateLost && s.State != StateEvicted {
 			d.Lost = append(d.Lost, s.Path)
 		}
 	}
