@@ -12,6 +12,9 @@ import (
 	"sync"
 	"time"
 
+	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/events"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recorder"
@@ -45,8 +48,20 @@ type Deps struct {
 	RecDir   string // <data>/rec, the root of the segments' catalog paths
 	// Disk is what the disk allows now; nil allows recording.
 	Disk func() rules.DiskState
-	Now  func() time.Time
-	Log  *slog.Logger
+	// EventSources are the cameras with events and their logins
+	// (cameras.Service.EventSources); nil subscribes to none.
+	EventSources func(ctx context.Context) ([]onvif.CameraRef, error)
+	// Subscribe opens a camera's events subscription; events.Subscribe
+	// with EventOptions by default.
+	Subscribe    func(ctx context.Context, cam onvif.CameraRef) (events.Subscription, error)
+	EventOptions events.Options
+	// Health is told each camera's events health, as component
+	// "events/<camera_id>" (§13.1); nil tells nobody.
+	Health func(component string, state hubv1.ComponentState, detail string)
+	// NewID makes event and alert ids; UUIDv7 by default.
+	NewID func() string
+	Now   func() time.Time
+	Log   *slog.Logger
 }
 
 const (
@@ -69,6 +84,13 @@ type Manager struct {
 	mu      sync.Mutex
 	applied []recorder.Job
 	offline map[string]*offlineState
+	cams    map[string]catalog.CameraRecording
+
+	evMu   sync.Mutex
+	evWG   sync.WaitGroup // the stopped subscriptions' tidying
+	events map[string]*camEvents
+	refs   map[string]onvif.CameraRef
+	refsAt time.Time
 }
 
 // offlineState is a recorded stream's outage.
@@ -87,7 +109,17 @@ func New(d Deps) *Manager {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Manager{d: d, kick: make(chan struct{}, 1), offline: map[string]*offlineState{}}
+	if d.NewID == nil {
+		d.NewID = newID
+	}
+	if d.Subscribe == nil {
+		opts := d.EventOptions
+		d.Subscribe = func(ctx context.Context, cam onvif.CameraRef) (events.Subscription, error) {
+			return events.Subscribe(ctx, cam, opts)
+		}
+	}
+	return &Manager{d: d, kick: make(chan struct{}, 1), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
+		events: map[string]*camEvents{}, refs: map[string]onvif.CameraRef{}}
 }
 
 // Changed tells the manager that the cameras, their settings or the live
@@ -106,25 +138,34 @@ func (m *Manager) Run(ctx context.Context) {
 	wg.Go(func() { m.indexLoop(ctx) })
 	t := time.NewTicker(tickInterval)
 	defer t.Stop()
+	force := true
 	for {
-		m.applyJobs(ctx)
+		if cams, ok := m.applyJobs(ctx); ok {
+			m.syncEvents(ctx, cams, force)
+		}
 		m.watchOffline(ctx, m.d.Now())
+		force = false
 		select {
 		case <-ctx.Done():
+			m.stopEvents()
 			wg.Wait()
 			return
 		case <-m.kick:
+			force = true
 		case <-t.C:
 		}
 	}
 }
 
-// jobs are the recorder's jobs now.
-func (m *Manager) jobs(ctx context.Context) ([]recorder.Job, error) {
-	cams, err := m.d.Catalog.CameraRecordings(ctx)
-	if err != nil {
-		return nil, err
-	}
+// camera is the camera's recording settings as last read.
+func (m *Manager) camera(id string) catalog.CameraRecording {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cams[id]
+}
+
+// jobs are the recorder's jobs for cams.
+func (m *Manager) jobs(cams []catalog.CameraRecording) []recorder.Job {
 	var disk rules.DiskState
 	if m.d.Disk != nil {
 		disk = m.d.Disk()
@@ -146,30 +187,39 @@ func (m *Manager) jobs(ctx context.Context) ([]recorder.Job, error) {
 		j.PadLowBitrate = byID[id].MinPowerLoss
 		jobs = append(jobs, j)
 	}
-	return jobs, nil
+	return jobs
 }
 
-// applyJobs gives the recorder the jobs when they changed; a failure is
-// tried again at the next tick.
-func (m *Manager) applyJobs(ctx context.Context) {
-	jobs, err := m.jobs(ctx)
+// applyJobs reads the cameras' settings and gives the recorder the jobs
+// when they changed; a failure is tried again at the next tick. It returns
+// the cameras by id, false when they could not be read.
+func (m *Manager) applyJobs(ctx context.Context) (map[string]catalog.CameraRecording, bool) {
+	list, err := m.d.Catalog.CameraRecordings(ctx)
 	if err != nil {
-		m.d.Log.Warn("recording jobs", slog.String("error", err.Error()))
-		return
+		if ctx.Err() == nil {
+			m.d.Log.Warn("recording cameras", slog.String("error", err.Error()))
+		}
+		return nil, false
 	}
+	cams := map[string]catalog.CameraRecording{}
+	for _, c := range list {
+		cams[c.CameraID] = c
+	}
+	jobs := m.jobs(list)
 	m.mu.Lock()
+	m.cams = cams
 	same := slices.EqualFunc(jobs, m.applied, func(a, b recorder.Job) bool {
 		return a.Cam == b.Cam && a.Profile == b.Profile && a.RestreamURL == b.RestreamURL && a.PadLowBitrate == b.PadLowBitrate
 	}) && m.applied != nil
 	m.mu.Unlock()
 	if same {
-		return
+		return cams, true
 	}
 	if err := m.d.Recorder.Apply(ctx, jobs); err != nil {
 		if ctx.Err() == nil {
 			m.d.Log.Warn("recording apply", slog.String("error", err.Error()))
 		}
-		return
+		return cams, true
 	}
 	if jobs == nil {
 		jobs = []recorder.Job{}
@@ -178,6 +228,7 @@ func (m *Manager) applyJobs(ctx context.Context) {
 	m.applied = jobs
 	m.mu.Unlock()
 	m.d.Log.Info("recording jobs applied", slog.Int("streams", len(jobs)))
+	return cams, true
 }
 
 // watchOffline opens a camera_offline gap for each recorded stream that has
@@ -260,7 +311,14 @@ func (m *Manager) closeGap(ctx context.Context, cam string, at time.Time) {
 func (m *Manager) indexLoop(ctx context.Context) {
 	for sc := range m.d.Recorder.Closed(ctx) {
 		m.index(ctx, sc)
+		m.markClosed(ctx, closedSegment{cam: string(sc.Cam), startMs: sc.StartMs, endMs: sc.EndMs})
 	}
+}
+
+// closedSegment is a closed segment's camera and span.
+type closedSegment struct {
+	cam            string
+	startMs, endMs int64
 }
 
 func (m *Manager) index(ctx context.Context, sc recorder.SegmentClosed) {

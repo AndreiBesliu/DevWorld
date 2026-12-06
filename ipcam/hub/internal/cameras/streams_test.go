@@ -80,3 +80,27 @@ func TestCameras_StreamSourcesCarryCreds(t *testing.T) {
 		t.Fatalf("%d change notices after the removal; want 3", n)
 	}
 }
+
+// TestCameras_EventSources: an ONVIF camera with events gives its ref with
+// the sealed login; the ref prints no secret.
+func TestCameras_EventSources(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, onviftest.Config{})
+	cam, _ := e.mustAdd(t)
+	refs, err := e.svc.EventSources(t.Context())
+	if err != nil || len(refs) != 0 {
+		t.Fatalf("refs %v, %v before the probe found events", refs, err)
+	}
+	if _, err := e.probe(t, cam.GetId(), false); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if refs, err = e.svc.EventSources(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].ID != cam.GetId() || refs[0].User != sentinelUser || refs[0].Pass != sentinelPass || refs[0].XAddr == "" {
+		t.Fatalf("refs %v", refs)
+	}
+	if s := fmt.Sprintf("%v %+v %#v", refs[0], refs[0], refs[0]); strings.Contains(s, sentinelPass) {
+		t.Error("a ref prints its password")
+	}
+}

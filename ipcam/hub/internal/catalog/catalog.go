@@ -61,6 +61,10 @@ type Segment struct {
 	Encrypted              bool
 	State                  string // writing|complete|lost
 	VerifiedAtMs           *int64 // when the background verification passed it
+	// HasEvent: the segment overlaps a motion event with its pre-roll and
+	// post-roll. MotionFallback: it was recorded while a motion camera's
+	// events were lost or missing (FLW-16).
+	HasEvent, MotionFallback bool
 }
 
 // Gap is a time without recording of one stream. EndMs is 0 while it is open.
@@ -487,7 +491,7 @@ func (db *DB) completed(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 // segmentColumns are the columns that scanSegment reads, in its order.
-const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms"
+const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms, has_event, motion_fallback"
 
 // rowScanner is a row of a query: *sql.Row or *sql.Rows.
 type rowScanner interface{ Scan(dest ...any) error }
@@ -495,7 +499,7 @@ type rowScanner interface{ Scan(dest ...any) error }
 func scanSegment(row rowScanner) (Segment, error) {
 	var s Segment
 	var verified sql.NullInt64
-	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified); err != nil {
+	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified, &s.HasEvent, &s.MotionFallback); err != nil {
 		return Segment{}, err
 	}
 	if verified.Valid {
