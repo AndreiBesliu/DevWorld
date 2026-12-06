@@ -254,10 +254,20 @@ func formatOf(codec string, key AccessUnit) (format.Format, error) {
 	return nil, errors.New("live: restream: the key frame has no parameter sets")
 }
 
+// restreamIdle is how long a reader may get no access unit before it is
+// closed: the camera is gone, and MediaMTX must close its segment rather
+// than keep it open across the outage.
+const restreamIdle = 2 * time.Second
+
+// errUpstreamBreak ends a reader when the camera's connection broke: the
+// next connection has a new clock, and MediaMTX starts a new segment.
+var errUpstreamBreak = errors.New("live: restream: the upstream connection changed")
+
 // pump writes the reader's first GOP, then every live access unit, until
-// the subscription closes or the reader stops. RTP timestamps follow the
-// access units' PTS; a jump of the PTS (a new upstream connection) is
-// absorbed so that the timestamps stay continuous.
+// the subscription closes, the reader stops, no access unit came for
+// restreamIdle, or the PTS jumped (a new upstream connection). Ending
+// the reader lets MediaMTX close the segment at the outage, so that the
+// recording's time matches the wall clock; it then connects again.
 func (rd *reader) pump() error {
 	var encode func([][]byte) ([]*rtp.Packet, error)
 	switch f := rd.medi.Formats[0].(type) {
@@ -278,11 +288,14 @@ func (rd *reader) pump() error {
 	}
 	var clk rtpClockMap
 	write := func(au AccessUnit) error {
+		ts, ok := clk.timestamp(au.PTS)
+		if !ok {
+			return errUpstreamBreak
+		}
 		pkts, err := encode(au.NALUs)
 		if err != nil {
 			return err
 		}
-		ts := clk.timestamp(au.PTS)
 		now := time.Now()
 		for _, p := range pkts {
 			p.Timestamp = ts
@@ -297,10 +310,14 @@ func (rd *reader) pump() error {
 			return err
 		}
 	}
+	idle := time.NewTimer(restreamIdle)
+	defer idle.Stop()
 	for {
 		select {
 		case <-rd.ctx.Done():
 			return nil
+		case <-idle.C:
+			return errors.New("live: restream: no access unit")
 		case au, ok := <-rd.live:
 			if !ok {
 				return ErrUnknownStream
@@ -308,32 +325,30 @@ func (rd *reader) pump() error {
 			if err := write(au); err != nil {
 				return err
 			}
+			idle.Reset(restreamIdle)
 		}
 	}
 }
 
-// rtpClockMap maps PTS to a continuous 90 kHz RTP timestamp.
+// rtpClockMap maps one connection's PTS to a 90 kHz RTP timestamp.
 type rtpClockMap struct {
 	started bool
-	base    time.Duration // the PTS at the last rebase
-	ts0     int64         // the timestamp at the last rebase
-	last    time.Duration // the last PTS
-	lastTS  int64
+	base    time.Duration
+	last    time.Duration
 }
 
 // discontinuity is how far the PTS may move back (B frames) or ahead
-// before it counts as a new clock.
+// before it counts as a new connection's clock.
 const discontinuity = 5 * time.Second
 
-func (c *rtpClockMap) timestamp(pts time.Duration) uint32 {
-	switch {
-	case !c.started:
-		c.started, c.base, c.ts0 = true, pts, 0
-	case pts < c.last-discontinuity || pts > c.last+discontinuity:
-		c.base, c.ts0 = pts, c.lastTS+rtpClock/30
+// timestamp is pts's RTP timestamp; false when pts belongs to another
+// clock than the previous ones.
+func (c *rtpClockMap) timestamp(pts time.Duration) (uint32, bool) {
+	if !c.started {
+		c.started, c.base = true, pts
+	} else if pts < c.last-discontinuity || pts > c.last+discontinuity {
+		return 0, false
 	}
-	ts := c.ts0 + int64(pts-c.base)*rtpClock/int64(time.Second)
 	c.last = pts
-	c.lastTS = max(c.lastTS, ts)
-	return uint32(ts) //nolint:gosec // wraps as RTP timestamps do
+	return uint32(int64(pts-c.base) * rtpClock / int64(time.Second)), true //nolint:gosec // wraps as RTP timestamps do
 }

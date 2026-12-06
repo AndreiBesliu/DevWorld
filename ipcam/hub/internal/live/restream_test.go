@@ -145,9 +145,10 @@ func TestRestream_LoopbackOnly(t *testing.T) {
 	}
 }
 
-// TestRestream_UpstreamDropResumes: when the camera drops, the reader gets
-// frames again from the next key frame, over the same restream
-// connection or a new one, and the camera still has one session.
+// TestRestream_UpstreamDropResumes: when the camera drops, the restream
+// ends its reader (MediaMTX closes the segment there), the reader
+// connects again and gets frames from the next key frame, and the camera
+// still has one session.
 func TestRestream_UpstreamDropResumes(t *testing.T) {
 	s := camera(t, nil)
 	g := newGateway(t, &recorder{})
@@ -176,17 +177,20 @@ func TestRestream_UpstreamDropResumes(t *testing.T) {
 	}
 }
 
-// TestRTPClock_Continuous: the RTP timestamps follow the PTS and stay
-// continuous across a new upstream clock.
-func TestRTPClock_Continuous(t *testing.T) {
+// TestRTPClock_Break: the RTP timestamps follow the PTS, and a PTS from a
+// new connection's clock is a break.
+func TestRTPClock_Break(t *testing.T) {
 	var c rtpClockMap
-	if ts := c.timestamp(10 * time.Second); ts != 0 {
-		t.Fatalf("first timestamp %d", ts)
+	if ts, ok := c.timestamp(10 * time.Second); ts != 0 || !ok {
+		t.Fatalf("first timestamp %d %v", ts, ok)
 	}
-	if ts := c.timestamp(10*time.Second + 40*time.Millisecond); ts != 3600 {
-		t.Fatalf("40 ms later %d; want 3600", ts)
+	if ts, ok := c.timestamp(10*time.Second + 40*time.Millisecond); ts != 3600 || !ok {
+		t.Fatalf("40 ms later %d %v; want 3600", ts, ok)
 	}
-	if ts := c.timestamp(time.Second); ts != 3600+3000 {
-		t.Fatalf("after a new clock %d; want 6600", ts)
+	if ts, ok := c.timestamp(10 * time.Second); ts != 0 || !ok {
+		t.Fatalf("a B frame %d %v; want 0", ts, ok)
+	}
+	if _, ok := c.timestamp(time.Second); ok {
+		t.Fatal("a new clock was no break")
 	}
 }

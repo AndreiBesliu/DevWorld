@@ -420,6 +420,8 @@ type fmp4Spec struct {
 	// align pads each part with a free box to the next 64 KiB chunk
 	// boundary, as MTX-2 pads a small encrypted part.
 	align bool
+	// keyless are the parts with no key frame.
+	keyless map[int]bool
 }
 
 // makeFMP4 writes a recording as MediaMTX does.
@@ -438,7 +440,7 @@ func makeFMP4(t *testing.T, spec fmp4Spec) fmp4File {
 		for s := range spec.samples {
 			payload := bytes.Repeat([]byte{byte(p), byte(s)}, size/2)
 			payloads = append(payloads, payload)
-			track.Samples = append(track.Samples, &fmp4.Sample{Duration: testSampleDuration, IsNonSyncSample: s != 0, Payload: payload})
+			track.Samples = append(track.Samples, &fmp4.Sample{Duration: testSampleDuration, IsNonSyncSample: s != 0 || spec.keyless[p], Payload: payload})
 		}
 		if err := (&fmp4.Part{SequenceNumber: uint32(p), Tracks: []*fmp4.PartTrack{track}}).Marshal(&part); err != nil { //nolint:gosec // small test values
 			t.Fatal(err)
