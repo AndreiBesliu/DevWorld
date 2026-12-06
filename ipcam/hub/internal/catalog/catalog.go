@@ -243,6 +243,47 @@ var migrations = []string{
 		pinned_via  TEXT NOT NULL CHECK (pinned_via IN ('qr', 'ticket_file')),
 		added_at_ms INTEGER NOT NULL
 	);`,
+	// 8: recording (F1-04, §4.5, §4.6, §8.4). segments gains the index the
+	// hook writes (codec, SHA-256, part_index: packed varint deltas of each
+	// part's offset, duration and keyframe flag), the motion marks, and the
+	// state 'evicted' (deleted by retention or cleanup); a table's
+	// constraints cannot be altered, so it is rebuilt with its rows. events
+	// holds the cameras' motion events. Each camera has its pre-roll and
+	// post-roll (T22).
+	`CREATE TABLE segments_v8 (
+		id              TEXT PRIMARY KEY,
+		camera_id       TEXT NOT NULL,
+		profile         TEXT NOT NULL,
+		local_path      TEXT NOT NULL UNIQUE,
+		start_ms        INTEGER NOT NULL,
+		end_ms          INTEGER NOT NULL,
+		bytes           INTEGER NOT NULL,
+		encrypted       INTEGER NOT NULL,
+		local_state     TEXT NOT NULL CHECK (local_state IN ('writing', 'complete', 'lost', 'evicted')),
+		verified_at_ms  INTEGER,
+		codec           TEXT NOT NULL DEFAULT '',
+		sha256          BLOB,
+		has_event       INTEGER NOT NULL DEFAULT 0,
+		motion_fallback INTEGER NOT NULL DEFAULT 0,
+		part_index      BLOB
+	);
+	INSERT INTO segments_v8 (id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms)
+		SELECT id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms FROM segments;
+	DROP TABLE segments;
+	ALTER TABLE segments_v8 RENAME TO segments;
+	CREATE INDEX segments_stream ON segments (camera_id, profile, start_ms);
+	CREATE TABLE events (
+		id          TEXT PRIMARY KEY,
+		camera_id   TEXT NOT NULL,
+		source      TEXT NOT NULL CHECK (source IN ('onvif', 'manual')),
+		kind        TEXT NOT NULL,
+		start_ms    INTEGER NOT NULL,
+		end_ms      INTEGER,
+		received_ms INTEGER NOT NULL
+	);
+	CREATE INDEX events_camera ON events (camera_id, start_ms);
+	ALTER TABLE cameras ADD COLUMN pre_roll_s INTEGER NOT NULL DEFAULT 10;
+	ALTER TABLE cameras ADD COLUMN post_roll_s INTEGER NOT NULL DEFAULT 20;`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.
