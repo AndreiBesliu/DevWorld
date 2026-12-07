@@ -55,6 +55,13 @@ func (e *playerEnv) record(t *testing.T, cam string, ms int64, parts int) string
 	for range parts {
 		spec.parts = append(spec.parts, 12)
 	}
+	return e.recordSpec(t, cam, ms, spec)
+}
+
+// recordSpec is record of spec's recording, of 12-sample parts.
+func (e *playerEnv) recordSpec(t *testing.T, cam string, ms int64, spec fixtureSpec) string {
+	t.Helper()
+	parts := len(spec.parts)
 	data := fixture(t, spec)
 	rel := segPath(cam, ms)
 	abs := filepath.Join(e.recDir, filepath.FromSlash(rel))

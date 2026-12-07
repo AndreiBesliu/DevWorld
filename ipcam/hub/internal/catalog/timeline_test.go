@@ -259,6 +259,14 @@ func TestExports_PutUpdateList(t *testing.T) {
 	if list, err := db.Exports(ctx); err != nil || len(list) != 1 {
 		t.Errorf("Exports = %+v, %v", list, err)
 	}
+	if err := db.PutExport(ctx, Export{ID: "x3", Cam: "c1", Path: "x3.mp4", State: ExportRunning, CreatedMs: 12}); err != nil {
+		t.Fatal(err)
+	}
+	for before, want := range map[int64]int{20: 0, 21: 1} {
+		if list, err := db.ExpiredExports(ctx, before); err != nil || len(list) != want {
+			t.Errorf("ExpiredExports(%d) = %+v, %v; want %d", before, list, err, want)
+		}
+	}
 	if err := db.DeleteExport(ctx, "x1"); err != nil {
 		t.Fatal(err)
 	}

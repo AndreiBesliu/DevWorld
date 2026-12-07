@@ -222,7 +222,12 @@ func (p *Player) segments(ctx context.Context, cam string, fromMs, toMs int64, f
 // closedSegment is a complete segment's playlist segment, from its index,
 // or from its file when it is not indexed yet; and its file's path.
 func (p *Player) closedSegment(ctx context.Context, sp catalog.TimelineSpan) (PlaylistSegment, string, error) {
-	abs, err := p.abs(sp.Path)
+	return readClosed(ctx, p.d.Catalog, p.d.RecDir, sp)
+}
+
+// readClosed is closedSegment for the segments under recDir.
+func readClosed(ctx context.Context, db *catalog.DB, recDir string, sp catalog.TimelineSpan) (PlaylistSegment, string, error) {
+	abs, err := recPath(recDir, sp.Path)
 	if err != nil {
 		return PlaylistSegment{}, "", err
 	}
@@ -231,7 +236,7 @@ func (p *Player) closedSegment(ctx context.Context, sp catalog.TimelineSpan) (Pl
 		return PlaylistSegment{}, "", err
 	}
 	uri := segPrefix + sp.ID
-	idx, err := p.d.Catalog.GetSegmentIndex(ctx, sp.Path)
+	idx, err := db.GetSegmentIndex(ctx, sp.Path)
 	if err == nil && len(idx.Parts) > 0 {
 		s, err := SegmentFromIndex(uri, sp.SegStartMs, info.Size(), idx)
 		return s, abs, err
@@ -245,13 +250,13 @@ func (p *Player) closedSegment(ctx context.Context, sp catalog.TimelineSpan) (Pl
 	return s, abs, err
 }
 
-// abs is a catalog path's file under rec/.
-func (p *Player) abs(rel string) (string, error) {
+// recPath is a catalog path's file under recDir.
+func recPath(recDir, rel string) (string, error) {
 	local := filepath.FromSlash(rel)
 	if !filepath.IsLocal(local) {
 		return "", fmt.Errorf("playback: a segment path outside rec/: %w", fs.ErrInvalid)
 	}
-	return filepath.Join(p.d.RecDir, local), nil
+	return filepath.Join(recDir, local), nil
 }
 
 // openSegment is the playlist segment of cam's open segment: its whole

@@ -261,3 +261,25 @@ func TestSDCard_Health(t *testing.T) {
 		t.Fatalf("sdcard %v on a read-only remount; want DOWN", s)
 	}
 }
+
+// TestDisk_ExportsGoFirst: the emergency cleanup deletes the exports
+// first; when that frees enough, no recording is deleted.
+func TestDisk_ExportsGoFirst(t *testing.T) {
+	e := newDiskEnv(t)
+	f := putFile(t, e.m, e.db, cam1, "s0", time.Now(), 3*time.Hour)
+	calls := 0
+	e.m.d.FreeExports = func(context.Context) int64 {
+		calls++
+		e.free += 7 * gib
+		return 7 * gib
+	}
+	e.free = 9 * gib
+	e.m.checkSpace(t.Context())
+	if calls != 1 || !exists(f) || e.alert(t, AlertDiskCleanup) {
+		t.Fatalf("%d calls, recording kept %v", calls, exists(f))
+	}
+	e.m.checkSpace(t.Context()) // 16 GiB free: nothing to clean
+	if calls != 1 {
+		t.Fatalf("%d calls with room", calls)
+	}
+}

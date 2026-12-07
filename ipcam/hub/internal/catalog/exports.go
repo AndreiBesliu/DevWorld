@@ -65,7 +65,17 @@ func (db *DB) ExportByID(ctx context.Context, id string) (Export, error) {
 
 // Exports lists every export, oldest first.
 func (db *DB) Exports(ctx context.Context) ([]Export, error) {
-	rows, err := db.sql.QueryContext(ctx, "SELECT "+exportColumns+" FROM exports ORDER BY created_ms, id")
+	return db.listExports(ctx, "SELECT "+exportColumns+" FROM exports ORDER BY created_ms, id")
+}
+
+// ExpiredExports lists the exports that ended before beforeMs, done or
+// failed, oldest first.
+func (db *DB) ExpiredExports(ctx context.Context, beforeMs int64) ([]Export, error) {
+	return db.listExports(ctx, "SELECT "+exportColumns+" FROM exports WHERE state IN ('done', 'failed') AND finished_ms < ? ORDER BY finished_ms, id", beforeMs)
+}
+
+func (db *DB) listExports(ctx context.Context, q string, args ...any) ([]Export, error) {
+	rows, err := db.sql.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: exports: %w", err)
 	}

@@ -91,6 +91,10 @@ type Deps struct {
 	// thumbnail at each segment and motion start (T18).
 	Snapshot  func(ctx context.Context, cam string) ([]byte, error)
 	ThumbsDir string
+	// FreeExports is the emergency cleanup's first step: it deletes the
+	// finished exports and returns the bytes freed (§9.8 step 6); nil
+	// skips it.
+	FreeExports func(ctx context.Context) int64
 	// NewID makes event, alert and thumbnail ids; UUIDv7 by default.
 	NewID func() string
 	Now   func() time.Time

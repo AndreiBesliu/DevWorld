@@ -1,6 +1,6 @@
 // Package rpc serves the hub's Connect services, ipcam.hub.v1's HubService,
 // AuditService, F1-02's CameraService, DiscoveryService and PtzService, and
-// F1-03's SessionService and LiveService, and F1-04's RecordingService, and F1-05's CatalogService and PlaybackService, served on a session's data
+// F1-03's SessionService and LiveService, and F1-04's RecordingService, and F1-05's CatalogService, PlaybackService and ExportService, served on a session's data
 // channel (§7.2). Every request is validated with protovalidate
 // before its handler runs (CTR-08), and every error carries a Connect code
 // and an ErrorInfo with a reason and a correlation id (CTR-13). A body that
@@ -44,6 +44,8 @@ type Deps struct {
 	// Playback serves PlaybackService, and the open spans of
 	// CatalogService's timeline; nil leaves PlaybackService out.
 	Playback *playback.Player
+	// Export serves ExportService; nil leaves it out.
+	Export *playback.Exporter
 	// ThumbsDir is where the thumbnails' JPEGs are (<data>/thumbs).
 	ThumbsDir string
 	Now       func() time.Time
@@ -79,6 +81,9 @@ func New(deps Deps) http.Handler {
 	mux.Handle(hubv1connect.NewCatalogServiceHandler(catalogService{db: deps.Catalog, player: deps.Playback, thumbsDir: deps.ThumbsDir}, opts...))
 	if deps.Playback != nil {
 		mux.Handle(hubv1connect.NewPlaybackServiceHandler(playbackService{p: deps.Playback, db: deps.Catalog, now: deps.Now}, opts...))
+	}
+	if deps.Export != nil {
+		mux.Handle(hubv1connect.NewExportServiceHandler(&exportService{x: deps.Export, db: deps.Catalog, now: deps.Now, ids: newIdempotency()}, opts...))
 	}
 	if deps.Scan != nil {
 		mux.Handle(hubv1connect.NewDiscoveryServiceHandler(discoveryService{scan: deps.Scan}, opts...))
