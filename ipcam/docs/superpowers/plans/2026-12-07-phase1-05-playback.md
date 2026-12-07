@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Stare:** propus proprietarului pe 2026-12-07, așteaptă aprobarea. Al cincilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-04.
+> **Stare:** aprobat de proprietar pe 2026-12-07 („Da, doar tu”: execuție nativă, apoi o revizie a întregii ramuri), cu cele trei alegeri propuse. Al cincilea plan din lista Fazei 1 aprobată (`2026-11-29-phase1-roadmap.md`), după F1-04.
 
 **Pe scurt (pentru proprietar).** După acest plan, hub-ul poate reda ce a înregistrat. Ce face:
 - pentru fiecare cameră dă **timeline-ul** unei zile: unde există înregistrare, unde sunt goluri (cu motivul lor: camera căzută, disc plin, hub oprit…), unde a fost mișcare, plus miniaturi;

@@ -39,6 +39,13 @@ const (
 	ErrorReason_ERROR_REASON_CAMERA_SESSION_LIMIT   ErrorReason = 1004
 	ErrorReason_ERROR_REASON_PTZ_NOT_SUPPORTED      ErrorReason = 1100
 	ErrorReason_ERROR_REASON_DISK_NEARLY_FULL       ErrorReason = 2000
+	// Playback and export (§8.5): the playback is closed or unknown; the
+	// range holds no recording; the export would pass 4 GiB; the disk lacks
+	// 1.1 times the export's estimated size.
+	ErrorReason_ERROR_REASON_PLAYBACK_NOT_FOUND     ErrorReason = 2200
+	ErrorReason_ERROR_REASON_NOTHING_RECORDED       ErrorReason = 2201
+	ErrorReason_ERROR_REASON_EXPORT_TOO_LARGE       ErrorReason = 2202
+	ErrorReason_ERROR_REASON_DISK_FULL              ErrorReason = 2203
 	ErrorReason_ERROR_REASON_STORAGE_AUTH_EXPIRED   ErrorReason = 2100
 	ErrorReason_ERROR_REASON_STORAGE_QUOTA_FULL     ErrorReason = 2101
 	ErrorReason_ERROR_REASON_STORAGE_RATE_LIMITED   ErrorReason = 2102
@@ -64,6 +71,10 @@ var (
 		1004: "ERROR_REASON_CAMERA_SESSION_LIMIT",
 		1100: "ERROR_REASON_PTZ_NOT_SUPPORTED",
 		2000: "ERROR_REASON_DISK_NEARLY_FULL",
+		2200: "ERROR_REASON_PLAYBACK_NOT_FOUND",
+		2201: "ERROR_REASON_NOTHING_RECORDED",
+		2202: "ERROR_REASON_EXPORT_TOO_LARGE",
+		2203: "ERROR_REASON_DISK_FULL",
 		2100: "ERROR_REASON_STORAGE_AUTH_EXPIRED",
 		2101: "ERROR_REASON_STORAGE_QUOTA_FULL",
 		2102: "ERROR_REASON_STORAGE_RATE_LIMITED",
@@ -86,6 +97,10 @@ var (
 		"ERROR_REASON_CAMERA_SESSION_LIMIT":   1004,
 		"ERROR_REASON_PTZ_NOT_SUPPORTED":      1100,
 		"ERROR_REASON_DISK_NEARLY_FULL":       2000,
+		"ERROR_REASON_PLAYBACK_NOT_FOUND":     2200,
+		"ERROR_REASON_NOTHING_RECORDED":       2201,
+		"ERROR_REASON_EXPORT_TOO_LARGE":       2202,
+		"ERROR_REASON_DISK_FULL":              2203,
 		"ERROR_REASON_STORAGE_AUTH_EXPIRED":   2100,
 		"ERROR_REASON_STORAGE_QUOTA_FULL":     2101,
 		"ERROR_REASON_STORAGE_RATE_LIMITED":   2102,
@@ -273,7 +288,7 @@ const file_ipcam_common_v1_errors_proto_rawDesc = "" +
 	"\x06Status\x12\x1b\n" +
 	"\x04code\x18\x01 \x01(\rB\a\xbaH\x04*\x02\x18\x10R\x04code\x129\n" +
 	"\n" +
-	"error_info\x18\x02 \x01(\v2\x1a.ipcam.common.v1.ErrorInfoR\terrorInfo*\xf8\x05\n" +
+	"error_info\x18\x02 \x01(\v2\x1a.ipcam.common.v1.ErrorInfoR\terrorInfo*\x83\a\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dERROR_REASON_PROTOCOL_TOO_OLD\x10d\x12#\n" +
@@ -285,7 +300,11 @@ const file_ipcam_common_v1_errors_proto_rawDesc = "" +
 	"\"ERROR_REASON_CAMERA_ONVIF_DISABLED\x10\xeb\a\x12&\n" +
 	"!ERROR_REASON_CAMERA_SESSION_LIMIT\x10\xec\a\x12#\n" +
 	"\x1eERROR_REASON_PTZ_NOT_SUPPORTED\x10\xcc\b\x12\"\n" +
-	"\x1dERROR_REASON_DISK_NEARLY_FULL\x10\xd0\x0f\x12&\n" +
+	"\x1dERROR_REASON_DISK_NEARLY_FULL\x10\xd0\x0f\x12$\n" +
+	"\x1fERROR_REASON_PLAYBACK_NOT_FOUND\x10\x98\x11\x12\"\n" +
+	"\x1dERROR_REASON_NOTHING_RECORDED\x10\x99\x11\x12\"\n" +
+	"\x1dERROR_REASON_EXPORT_TOO_LARGE\x10\x9a\x11\x12\x1b\n" +
+	"\x16ERROR_REASON_DISK_FULL\x10\x9b\x11\x12&\n" +
 	"!ERROR_REASON_STORAGE_AUTH_EXPIRED\x10\xb4\x10\x12$\n" +
 	"\x1fERROR_REASON_STORAGE_QUOTA_FULL\x10\xb5\x10\x12&\n" +
 	"!ERROR_REASON_STORAGE_RATE_LIMITED\x10\xb6\x10\x12(\n" +

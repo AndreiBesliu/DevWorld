@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// PlaybackService plays the hub's recordings (§7.8, §8.5 steps 2-5): an
+// HLS fMP4 playlist built from the catalog, whose bytes the client reads
+// with ReadRange on a bulk channel (§7.6, CTR-12).
+service PlaybackService {
+  // OpenPlayback opens a playback of a camera from a time.
+  rpc OpenPlayback(OpenPlaybackRequest) returns (OpenPlaybackResponse);
+  // GetPlaylist returns the playback's playlist, with the parts recorded
+  // since it was opened.
+  rpc GetPlaylist(GetPlaylistRequest) returns (GetPlaylistResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ReadRange sends bytes of a file the playlist names on the call's bulk
+  // channel, or after the reply over HTTP.
+  rpc ReadRange(ReadRangeRequest) returns (ReadRangeResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ClosePlayback ends a playback.
+  rpc ClosePlayback(ClosePlaybackRequest) returns (ClosePlaybackResponse);
+}
+
+// PlaybackQuality is the recorded stream; only the main stream is
+// recorded in Phase 1 (§8.4 step 1).
+enum PlaybackQuality {
+  PLAYBACK_QUALITY_UNSPECIFIED = 0;
+  PLAYBACK_QUALITY_MAIN = 1;
+}
+
+message OpenPlaybackRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  google.protobuf.Timestamp at = 2 [(buf.validate.field).required = true];
+  PlaybackQuality quality = 3;
+}
+
+message OpenPlaybackResponse {
+  string playback_id = 1;
+  // An HLS (RFC 8216, version 7) fMP4 playlist; its URIs are names for
+  // ReadRange, not URLs.
+  string playlist = 2;
+  // Where the asked time falls from the playlist's start.
+  google.protobuf.Duration start_offset = 3;
+}
+
+message GetPlaylistRequest {
+  string playback_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetPlaylistResponse {
+  string playlist = 1;
+  // The playlist has its end (EXT-X-ENDLIST): nothing more is recorded
+  // after it.
+  bool ended = 2;
+}
+
+message ReadRangeRequest {
+  string playback_id = 1 [(buf.validate.field).string.min_len = 1];
+  // A URI of the playlist.
+  string uri = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 256
+  }];
+  int64 offset = 3 [(buf.validate.field).int64.gte = 0];
+  // At most 8 MiB.
+  int64 length = 4 [(buf.validate.field).int64 = {
+    gt: 0
+    lte: 8388608
+  }];
+}
+
+message ReadRangeResponse {
+  // The bytes sent, which can be fewer than asked at the file's end.
+  int64 length = 1;
+}
+
+message ClosePlaybackRequest {
+  string playback_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ClosePlaybackResponse {}

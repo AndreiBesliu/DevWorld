@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/time.proto";
+
+// CatalogService answers what the hub recorded (§7.8, §8.5 step 1): a
+// camera's timeline of recordings, gaps and events, its motion events and
+// its thumbnails.
+service CatalogService {
+  // GetTimeline returns a camera's recordings, gaps, events and thumbnails
+  // in a range of at most 7 days (HUB-20).
+  rpc GetTimeline(GetTimelineRequest) returns (GetTimelineResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListEvents lists motion events, newest first.
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetThumbnail returns the camera's thumbnail nearest to a time, within
+  // 5 minutes; not_found otherwise.
+  rpc GetThumbnail(GetThumbnailRequest) returns (GetThumbnailResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// GapReason is why a time has no recording (HUB-08).
+enum GapReason {
+  GAP_REASON_UNSPECIFIED = 0;
+  // The camera sent nothing.
+  GAP_REASON_CAMERA_OFFLINE = 1;
+  // The hub was stopped.
+  GAP_REASON_HUB_STOPPED = 2;
+  // A crash or a power cut: the lost tail until recording resumed.
+  GAP_REASON_RESTART = 3;
+  // The disk was full (§13.8).
+  GAP_REASON_DISK_FULL = 4;
+  // The SD card failed (T40).
+  GAP_REASON_CARD = 5;
+  // Recorded, then deleted by retention or the emergency cleanup (X1).
+  GAP_REASON_DELETED = 6;
+}
+
+// RecordedSpan is one recorded segment, clipped to the asked range.
+message RecordedSpan {
+  string segment_id = 1;
+  ipcam.common.v1.TimeRange range = 2;
+  // "h264" or "h265"; empty while the segment is being written.
+  string codec = 3;
+  // The segment overlaps a motion event with its pre-roll and post-roll.
+  bool has_event = 4;
+  // The segment is being written now.
+  bool open = 5;
+}
+
+// TimelineGap is a time without recording, clipped to the asked range; an
+// open gap ends at the range's end.
+message TimelineGap {
+  ipcam.common.v1.TimeRange range = 1;
+  GapReason reason = 2;
+}
+
+// CameraEvent is a motion event (§8.4 step 6); an open one has no end.
+message CameraEvent {
+  string id = 1;
+  string camera_id = 2;
+  // "motion".
+  string kind = 3;
+  google.protobuf.Timestamp start = 4;
+  google.protobuf.Timestamp end = 5;
+}
+
+// ThumbnailRef names a thumbnail; GetThumbnail returns its JPEG.
+message ThumbnailRef {
+  string id = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
+message GetTimelineRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  // At most 7 days; the hub refuses a longer range.
+  ipcam.common.v1.TimeRange range = 2 [(buf.validate.field).required = true];
+}
+
+message GetTimelineResponse {
+  repeated RecordedSpan spans = 1;
+  repeated TimelineGap gaps = 2;
+  repeated CameraEvent events = 3;
+  repeated ThumbnailRef thumbnails = 4;
+}
+
+message ListEventsRequest {
+  // Empty for every camera.
+  string camera_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  ipcam.common.v1.TimeRange range = 2 [(buf.validate.field).required = true];
+  ipcam.common.v1.PageRequest page = 3 [(buf.validate.field).required = true];
+}
+
+message ListEventsResponse {
+  repeated CameraEvent events = 1;
+  ipcam.common.v1.PageResponse page = 2;
+}
+
+message GetThumbnailRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  google.protobuf.Timestamp at = 2 [(buf.validate.field).required = true];
+}
+
+message GetThumbnailResponse {
+  string id = 1;
+  google.protobuf.Timestamp at = 2;
+  // At most 512 KiB.
+  bytes jpeg = 3;
+}

@@ -9,7 +9,7 @@ const reasons = Object.values(ErrorReason).filter(
 
 describe('errorText (CTR-13)', () => {
   it('has a Romanian and an English text for every reason', () => {
-    expect(reasons.length).toBe(19);
+    expect(reasons.length).toBe(23);
     for (const r of reasons) {
       for (const lang of ['ro', 'en'] as const) {
         const text = errorText(r, Code.Internal, lang);

@@ -32,6 +32,13 @@ enum ErrorReason {
   ERROR_REASON_CAMERA_SESSION_LIMIT = 1004;
   ERROR_REASON_PTZ_NOT_SUPPORTED = 1100;
   ERROR_REASON_DISK_NEARLY_FULL = 2000;
+  // Playback and export (§8.5): the playback is closed or unknown; the
+  // range holds no recording; the export would pass 4 GiB; the disk lacks
+  // 1.1 times the export's estimated size.
+  ERROR_REASON_PLAYBACK_NOT_FOUND = 2200;
+  ERROR_REASON_NOTHING_RECORDED = 2201;
+  ERROR_REASON_EXPORT_TOO_LARGE = 2202;
+  ERROR_REASON_DISK_FULL = 2203;
   ERROR_REASON_STORAGE_AUTH_EXPIRED = 2100;
   ERROR_REASON_STORAGE_QUOTA_FULL = 2101;
   ERROR_REASON_STORAGE_RATE_LIMITED = 2102;

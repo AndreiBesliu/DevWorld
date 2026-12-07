@@ -50,6 +50,19 @@ var permissions = map[string]commonv1.Permission{
 	"/ipcam.hub.v1.RecordingService/AcknowledgeSdCardWarning": commonv1.Permission_PERMISSION_RECORDING_CONTROL,
 	"/ipcam.hub.v1.RecordingService/ConfirmRetention":         commonv1.Permission_PERMISSION_RECORDING_CONTROL,
 
+	"/ipcam.hub.v1.CatalogService/GetTimeline":  commonv1.Permission_PERMISSION_PLAYBACK,
+	"/ipcam.hub.v1.CatalogService/ListEvents":   commonv1.Permission_PERMISSION_PLAYBACK,
+	"/ipcam.hub.v1.CatalogService/GetThumbnail": commonv1.Permission_PERMISSION_PLAYBACK,
+
+	"/ipcam.hub.v1.PlaybackService/OpenPlayback":  commonv1.Permission_PERMISSION_PLAYBACK,
+	"/ipcam.hub.v1.PlaybackService/GetPlaylist":   commonv1.Permission_PERMISSION_PLAYBACK,
+	"/ipcam.hub.v1.PlaybackService/ReadRange":     commonv1.Permission_PERMISSION_PLAYBACK,
+	"/ipcam.hub.v1.PlaybackService/ClosePlayback": commonv1.Permission_PERMISSION_PLAYBACK,
+
+	"/ipcam.hub.v1.ExportService/CreateExport":   commonv1.Permission_PERMISSION_EXPORT,
+	"/ipcam.hub.v1.ExportService/WatchExport":    commonv1.Permission_PERMISSION_EXPORT,
+	"/ipcam.hub.v1.ExportService/DownloadExport": commonv1.Permission_PERMISSION_EXPORT,
+
 	"/ipcam.hub.v1.LiveService/SetView":         commonv1.Permission_PERMISSION_LIVE_VIEW,
 	"/ipcam.hub.v1.LiveService/Negotiate":       commonv1.Permission_PERMISSION_LIVE_VIEW,
 	"/ipcam.hub.v1.LiveService/WatchLiveEvents": commonv1.Permission_PERMISSION_LIVE_VIEW,
