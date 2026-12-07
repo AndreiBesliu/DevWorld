@@ -32,6 +32,7 @@ type fixtureSpec struct {
 	codec   codecs.Codec
 	parts   []int
 	keyless map[int]bool
+	keyAt   map[int]int // the key sample of a part, 0 when not named
 	audio   bool
 	payload int
 }
@@ -57,7 +58,7 @@ func fixture(t testing.TB, spec fixtureSpec) []byte {
 	for p, n := range spec.parts {
 		v := &fmp4.PartTrack{ID: 1, BaseTime: vt}
 		for s := range n {
-			v.Samples = append(v.Samples, &fmp4.Sample{Duration: 7500, IsNonSyncSample: s != 0 || spec.keyless[p], Payload: bytes.Repeat([]byte{byte(p)}, spec.payload)})
+			v.Samples = append(v.Samples, &fmp4.Sample{Duration: 7500, IsNonSyncSample: s != spec.keyAt[p] || spec.keyless[p], Payload: bytes.Repeat([]byte{byte(p)}, spec.payload)})
 			vt += 7500
 		}
 		part := &fmp4.Part{SequenceNumber: uint32(p), Tracks: []*fmp4.PartTrack{v}} //nolint:gosec // small

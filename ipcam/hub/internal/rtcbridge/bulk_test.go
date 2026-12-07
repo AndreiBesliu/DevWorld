@@ -130,6 +130,7 @@ func newBulkEnv(t *testing.T, size int, drain bool, mods ...func(*Options)) *bul
 			}
 			if _, err := w.Write(payload); err != nil {
 				e.errs <- err
+				_ = w.Close() // a handler that closes anyway: the slot is still free at once
 				return nil, err
 			}
 			return &raw{}, w.Close()

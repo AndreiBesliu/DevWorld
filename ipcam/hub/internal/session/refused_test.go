@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -67,5 +68,66 @@ func TestSession_RefusedAuditRateLimited(t *testing.T) {
 	m.Shutdown()
 	if n, sup := count(); n != 33 || sup != 22 {
 		t.Fatalf("after shutdown: %d rows, %d suppressed; want 33, 22", n, sup)
+	}
+}
+
+// TestSession_RefusedSummaryOnTime: an address that stops after being
+// suppressed gets its summary row when its minute is over, with no other
+// refusal to trigger it; IPv6 addresses of one /64 share a limit.
+func TestSession_RefusedSummaryOnTime(t *testing.T) {
+	m := newManager(t, &gateway{}, "")
+	var mu sync.Mutex
+	var rows []*hubv1.SessionRefused
+	m.o.Audit = func(_ context.Context, e audit.Event) error {
+		mu.Lock()
+		defer mu.Unlock()
+		rows = append(rows, e.Details.(*hubv1.SessionRefused)) //nolint:forcetypeassert // the test's
+		return nil
+	}
+	var fire []func()
+	var waits []time.Duration
+	m.ref.after = func(d time.Duration, f func()) func() bool {
+		waits = append(waits, d)
+		fire = append(fire, f)
+		return func() bool { return true }
+	}
+	now := time.Unix(1_796_000_000, 0)
+	m.o.Now = func() time.Time { return now }
+	for i := range 14 {
+		if i == 10 {
+			now = now.Add(20 * time.Second)
+		}
+		m.refusedFrom(fmt.Sprintf("2001:db8:1:2::%x", i+1), "bad_signature")
+	}
+	if len(rows) != 10 || len(fire) != 1 || waits[0] != 40*time.Second {
+		t.Fatalf("%d rows, %d timers %v; want 10 rows, one timer of 40s", len(rows), len(fire), waits)
+	}
+	m.refusedFrom("2001:db8:1:3::1", "bad_signature") // another /64
+	if len(rows) != 11 {
+		t.Fatalf("%d rows; want 11", len(rows))
+	}
+	now = now.Add(40 * time.Second)
+	fire[0]()
+	if len(rows) != 12 || rows[11].GetReason() != refusedSuppressed || rows[11].GetSuppressed() != 4 {
+		t.Fatalf("rows %v; want a summary of 4", rows)
+	}
+	fire[0]() // a second firing writes nothing
+	m.Shutdown()
+	if len(rows) != 12 {
+		t.Fatalf("%d rows after shutdown; want 12", len(rows))
+	}
+}
+
+func TestRefusalKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.1":          "192.0.2.1",
+		"2001:db8:1:2:aa::1": "2001:db8:1:2::/64",
+		"::ffff:192.0.2.1":   "::ffff:192.0.2.1",
+		"":                   "",
+		"host.invalid":       "host.invalid",
+	} {
+		if got := refusalKey(in); got != want {
+			t.Errorf("refusalKey(%q) = %q; want %q", in, got, want)
+		}
 	}
 }

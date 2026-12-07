@@ -44,7 +44,7 @@ func newExportEnv(t *testing.T, free int64) *exportEnv {
 // export creates an export of camA's [from, to) and waits for its end.
 func (e *exportEnv) export(t *testing.T, from, to int64) (ExportProgress, []byte) {
 	t.Helper()
-	id, est, err := e.x.Create(t.Context(), "dev1", camA, from, to)
+	id, est, err := e.x.Create(t.Context(), "dev1", camA, from, to, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,13 +164,13 @@ func TestExport_TooLargeRefused(t *testing.T) {
 	e := newExportEnv(t, 1<<40)
 	e.record(t, camA, t0, 5)
 	e.x.maxBytes = 10_000
-	if _, _, err := e.x.Create(t.Context(), "dev1", camA, t0, t0+5000); !errors.Is(err, ErrExportTooLarge) {
+	if _, _, err := e.x.Create(t.Context(), "dev1", camA, t0, t0+5000, nil); !errors.Is(err, ErrExportTooLarge) {
 		t.Fatalf("got %v", err)
 	}
 	if list, _ := e.db.Exports(t.Context()); len(list) != 0 {
 		t.Fatalf("%d rows", len(list))
 	}
-	if _, _, err := e.x.Create(t.Context(), "dev1", camA, t0+3_600_000*5, t0+3_600_000*6); !errors.Is(err, ErrNothingRecorded) {
+	if _, _, err := e.x.Create(t.Context(), "dev1", camA, t0+3_600_000*5, t0+3_600_000*6, nil); !errors.Is(err, ErrNothingRecorded) {
 		t.Fatalf("nothing recorded: %v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestExport_TooLargeRefused(t *testing.T) {
 func TestExport_DiskFullRefused(t *testing.T) {
 	e := newExportEnv(t, 30_000)
 	e.record(t, camA, t0, 5)
-	if _, est, err := e.x.Create(t.Context(), "dev1", camA, t0, t0+5000); !errors.Is(err, ErrDiskFull) || est < 27_000 {
+	if _, est, err := e.x.Create(t.Context(), "dev1", camA, t0, t0+5000, nil); !errors.Is(err, ErrDiskFull) || est < 27_000 {
 		t.Fatalf("got %v, estimate %d", err, est)
 	}
 }
@@ -308,4 +308,34 @@ func TestExport_MediaMTXInit(t *testing.T) {
 	if err != nil || len(mi.Tracks) != 1 {
 		t.Fatalf("init %+v, %v", mi, err)
 	}
+}
+
+// TestExport_KeyframeMidPart: a part whose keyframe is not its first
+// sample (MediaMTX cuts parts on duration only): the export starts on the
+// keyframe, and its range says so.
+func TestExport_KeyframeMidPart(t *testing.T) {
+	e := newExportEnv(t, 1<<40)
+	// Keys at 0 s and at 2.5 s (part 2, sample 6 of 12).
+	e.recordSpec(t, camA, t0, fixtureSpec{payload: 300, parts: []int{12, 12, 12, 12, 12}, keyless: map[int]bool{1: true, 3: true, 4: true},
+		keyAt: map[int]int{2: 6}})
+	p, b := e.export(t, t0+2700, t0+4500)
+	if p.FromMs != t0+2500 || p.ToMs != t0+5000 {
+		t.Fatalf("range %d..%d; want 2500..5000", p.FromMs-t0, p.ToMs-t0)
+	}
+	pres := presentation(t, b)
+	if s := pres.Tracks[0].Samples; len(s) != 30 || s[0].IsNonSyncSample {
+		t.Fatalf("%d samples, first sync %v; want 30, true", len(s), !s[0].IsNonSyncSample)
+	}
+	if x, err := e.db.ExportByID(t.Context(), mustOnlyExport(t, e)); err != nil || x.FromMs != t0+2500 {
+		t.Fatalf("row from %d, %v", x.FromMs-t0, err)
+	}
+}
+
+func mustOnlyExport(t *testing.T, e *exportEnv) string {
+	t.Helper()
+	list, err := e.db.Exports(t.Context())
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%d exports, %v", len(list), err)
+	}
+	return list[0].ID
 }

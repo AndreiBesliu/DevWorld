@@ -88,8 +88,8 @@ func (s playbackService) GetPlaylist(ctx context.Context, req *connect.Request[h
 func (s playbackService) ReadRange(ctx context.Context, req *connect.Request[hubv1.ReadRangeRequest]) (*connect.Response[hubv1.ReadRangeResponse], error) {
 	w := &lazyBulk{ctx: ctx}
 	n, err := s.p.ReadRange(ctx, req.Msg.GetPlaybackId(), playbackOwner(ctx), req.Msg.GetUri(), req.Msg.GetOffset(), req.Msg.GetLength(), w)
-	if cerr := w.Close(); err == nil && cerr != nil {
-		err = cerr
+	if err == nil {
+		err = w.Close() // a failed read's channel ends at once with the call
 	}
 	if err != nil {
 		return nil, playbackError(err)

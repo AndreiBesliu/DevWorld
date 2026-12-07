@@ -73,13 +73,14 @@ func (s *exportService) CreateExport(ctx context.Context, req *connect.Request[h
 			}
 		}
 		device := actor(ctx)
-		id, est, err := s.x.Create(ctx, device, cam, from, to)
+		// P5: the audit row is written before the export is queued; an
+		// export that cannot be audited does not run.
+		id, est, err := s.x.Create(ctx, device, cam, from, to, func(est int64) error {
+			e := audit.Event{AtMs: s.now().UnixMilli(), DeviceID: device, Action: "export.create", Target: cam,
+				Details: &hubv1.ExportCreated{Range: msRange(from, to), EstimatedBytes: est}}
+			return audit.Append(context.WithoutCancel(ctx), s.db, e)
+		})
 		if err != nil {
-			return nil, err
-		}
-		e := audit.Event{AtMs: s.now().UnixMilli(), DeviceID: device, Action: "export.create", Target: cam,
-			Details: &hubv1.ExportCreated{Range: msRange(from, to), EstimatedBytes: est}}
-		if err := audit.Append(context.WithoutCancel(ctx), s.db, e); err != nil {
 			return nil, err
 		}
 		return &hubv1.CreateExportResponse{ExportId: id, EstimatedBytes: uint64(est)}, nil //nolint:gosec // G115: an estimate ≥ 0
@@ -132,8 +133,8 @@ func (s *exportService) DownloadExport(ctx context.Context, req *connect.Request
 	}
 	w := &lazyBulk{ctx: ctx}
 	n, err := io.Copy(w, io.NewSectionReader(f, off, size-off))
-	if cerr := w.Close(); err == nil && cerr != nil {
-		err = cerr
+	if err == nil {
+		err = w.Close() // a failed copy's channel ends at once with the call
 	}
 	if err != nil {
 		return nil, err

@@ -138,10 +138,12 @@ func (e *Exporter) notify() {
 }
 
 // Create plans an export of cam's [fromMs, toMs) for device and queues it.
-func (e *Exporter) Create(ctx context.Context, device, cam string, fromMs, toMs int64) (id string, estimate int64, err error) {
+// before, when set, runs once the export is accepted and before it is
+// queued (its audit, P5): its error refuses the export.
+func (e *Exporter) Create(ctx context.Context, device, cam string, fromMs, toMs int64, before func(estimate int64) error) (id string, estimate int64, err error) {
 	plan, err := e.plan(ctx, cam, fromMs, toMs)
 	if err != nil {
-		return "", 0, err
+		return "", plan.estimate, err
 	}
 	if plan.estimate > e.maxBytes {
 		return "", plan.estimate, ErrExportTooLarge
@@ -161,6 +163,11 @@ func (e *Exporter) Create(ctx context.Context, device, cam string, fromMs, toMs 
 		}
 		if float64(free) < 1.1*float64(pending) {
 			return "", plan.estimate, ErrDiskFull
+		}
+	}
+	if before != nil {
+		if err := before(plan.estimate); err != nil {
+			return "", plan.estimate, err
 		}
 	}
 	id = uuid.NewString()
@@ -278,6 +285,9 @@ func (e *Exporter) plan(ctx context.Context, cam string, fromMs, toMs int64) (ex
 			}
 			ps.parts[part.Off] = true
 			p.estimate += part.Size
+			if p.estimate > e.maxBytes {
+				return p, ErrExportTooLarge // no need to read further
+			}
 			at += int64(part.DurationMs)
 			p.toMs = at
 		}
@@ -387,7 +397,9 @@ func exportFileName(name string, fromMs int64) string {
 // and deletes files no export names.
 func (e *Exporter) Run(ctx context.Context) {
 	e.recover(ctx)
-	go func() {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
 		for {
@@ -398,7 +410,7 @@ func (e *Exporter) Run(ctx context.Context) {
 				e.DeleteExpired(ctx)
 			}
 		}
-	}()
+	})
 	e.DeleteExpired(ctx)
 	for {
 		select {
@@ -472,6 +484,9 @@ func (e *Exporter) run(ctx context.Context, id string) {
 	}
 	_ = e.d.Catalog.PutExport(ctx, row)
 	size, sum, err := e.write(ctx, j, filepath.Join(e.d.Dir, row.Path))
+	e.mu.Lock()
+	row.FromMs = j.plan.fromMs // where the first keyframe is
+	e.mu.Unlock()
 	row.FinishedMs = e.d.Now().UnixMilli()
 	if err != nil {
 		_ = os.Remove(filepath.Join(e.d.Dir, row.Path))
@@ -496,7 +511,13 @@ func (e *Exporter) run(ctx context.Context, id string) {
 
 // write writes j's MP4 to path and returns its size and SHA-256.
 func (e *Exporter) write(ctx context.Context, j *exportJob, path string) (int64, []byte, error) {
-	pres, files, err := e.presentation(j.plan)
+	pres, files, droppedMs, err := e.presentation(j.plan)
+	if droppedMs > 0 {
+		e.mu.Lock()
+		j.plan.fromMs += droppedMs
+		e.notify()
+		e.mu.Unlock()
+	}
 	defer func() {
 		for _, f := range files {
 			_ = f.Close()
@@ -533,11 +554,13 @@ func (e *Exporter) write(ctx context.Context, j *exportJob, path string) (int64,
 }
 
 // presentation is the plan's samples, read lazily from their files, which
-// the caller closes.
-func (e *Exporter) presentation(plan exportPlan) (pmp4.Presentation, []*os.File, error) {
-	var pres pmp4.Presentation
-	var files []*os.File
+// the caller closes. It starts on the first video sync sample: a part
+// holds a keyframe, not always as its first sample; droppedMs is the video
+// left out before it.
+func (e *Exporter) presentation(plan exportPlan) (pres pmp4.Presentation, files []*os.File, droppedMs int64, err error) {
 	byID := map[uint32]*pmp4.Track{}
+	var dropped uint64
+	var vScale uint32
 	var video uint32
 	var vStart uint64
 	vSet := false
@@ -545,23 +568,23 @@ func (e *Exporter) presentation(plan exportPlan) (pmp4.Presentation, []*os.File,
 	for _, ps := range plan.segs {
 		f, err := openShared(ps.path)
 		if err != nil {
-			return pres, files, stripPath(err)
+			return pres, files, 0, stripPath(err)
 		}
 		files = append(files, f)
 		info, err := f.Stat()
 		if err != nil {
-			return pres, files, stripPath(err)
+			return pres, files, 0, stripPath(err)
 		}
 		in, err := ReadInit(f, info.Size())
 		if err != nil {
-			return pres, files, err
+			return pres, files, 0, err
 		}
 		if len(pres.Tracks) == 0 {
 			mi, err := readFMP4Init(ps.path, in.End)
 			if err != nil {
-				return pres, files, err
+				return pres, files, 0, err
 			}
-			video = in.Video
+			video, vScale = in.Video, in.Timescale
 			for _, t := range mi.Tracks {
 				id := uint32(t.ID) //nolint:gosec // a track ID
 				tr := &pmp4.Track{ID: t.ID, TimeScale: t.TimeScale, Codec: t.Codec}
@@ -584,6 +607,10 @@ func (e *Exporter) presentation(plan exportPlan) (pmp4.Presentation, []*os.File,
 					continue
 				}
 				if s.Track == video && !vSet {
+					if !s.Sync {
+						dropped += uint64(s.Duration)
+						continue
+					}
 					vStart, vSet = s.Time, true
 				}
 				if _, ok := starts[s.Track]; !ok {
@@ -601,11 +628,11 @@ func (e *Exporter) presentation(plan exportPlan) (pmp4.Presentation, []*os.File,
 			return true
 		})
 		if err != nil && !errors.Is(err, ErrPastEnd) {
-			return pres, files, err
+			return pres, files, 0, err
 		}
 	}
 	if !vSet {
-		return pres, files, ErrNothingRecorded
+		return pres, files, 0, ErrNothingRecorded
 	}
 	vTrack := byID[video]
 	// The other tracks start where their first sample falls from the
@@ -631,7 +658,7 @@ func (e *Exporter) presentation(plan exportPlan) (pmp4.Presentation, []*os.File,
 		keep = append(keep, tr)
 	}
 	pres.Tracks = keep
-	return pres, files, nil
+	return pres, files, int64(dropped * 1000 / uint64(max(vScale, 1))), nil //nolint:gosec // G115: the durations of part of one segment
 }
 
 // countingWriter counts an export's bytes, stops it when ctx is done and

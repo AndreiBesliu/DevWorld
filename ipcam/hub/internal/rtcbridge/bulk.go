@@ -187,9 +187,10 @@ func (bk *bulk) Write(p []byte) (int, error) {
 }
 
 // Close marks the end of the bytes: the channel waits, without holding
-// the handler, for the client to close it, at most closeGrace.
+// the handler, for the client to close it, at most closeGrace. A Close
+// after the call ended (a cancel) ends the channel at once.
 func (bk *bulk) Close() error {
-	bk.end(true)
+	bk.end(bk.c.ctx.Err() == nil)
 	return nil
 }
 

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -12,9 +13,9 @@ import (
 // The refused-session audit (P5, §7.2): each refused Hello, or call before
 // Hello, is a "session.refused" row with its reason, never a key or a
 // signature. At most refusedPerMinute rows a minute come from one remote
-// address; the rest are counted in the next row of that address, or in a
-// summary row once its minute is over. The address itself is never
-// written.
+// address (an IPv6 address counts by its /64); the rest are counted in a
+// summary row when its minute is over, or in its next row if that comes
+// first. The address itself is never written.
 const (
 	refusedPerMinute = 10
 	refusedWindow    = time.Minute
@@ -26,12 +27,43 @@ const (
 type refusals struct {
 	mu sync.Mutex
 	by map[string]*refusalWindow
+	// after schedules f after d and returns its stop; time.AfterFunc's
+	// when nil (tests set it).
+	after func(d time.Duration, f func()) (stop func() bool)
 }
 
 type refusalWindow struct {
 	start      time.Time
 	rows       int
 	suppressed int64
+	// stop cancels the summary scheduled when the window's first refusal
+	// was suppressed.
+	stop func() bool
+}
+
+// refusalKey is the key of addr's refusals: an IPv6 address's /64, so
+// that one client cannot dodge the limit by its interface identifiers.
+func refusalKey(addr string) string {
+	a, err := netip.ParseAddr(addr)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return addr
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return addr
+	}
+	return p.String()
+}
+
+// summary is the summary row of w, if it suppressed any; its timer stops.
+func (w *refusalWindow) summary() *hubv1.SessionRefused {
+	if w.stop != nil {
+		w.stop()
+	}
+	if w.suppressed == 0 {
+		return nil
+	}
+	return &hubv1.SessionRefused{Reason: refusedSuppressed, Suppressed: w.suppressed}
 }
 
 // refused audits a refusal of s for reason.
@@ -44,6 +76,7 @@ func (m *Manager) refused(s *Session, reason string) {
 
 // refusedFrom is refused for a refusal from addr.
 func (m *Manager) refusedFrom(addr, reason string) {
+	addr = refusalKey(addr)
 	now := m.o.Now()
 	var rows []*hubv1.SessionRefused
 	m.ref.mu.Lock()
@@ -52,8 +85,8 @@ func (m *Manager) refusedFrom(addr, reason string) {
 	}
 	for a, w := range m.ref.by {
 		if a != addr && now.Sub(w.start) >= refusedWindow {
-			if w.suppressed > 0 {
-				rows = append(rows, &hubv1.SessionRefused{Reason: refusedSuppressed, Suppressed: w.suppressed})
+			if r := w.summary(); r != nil {
+				rows = append(rows, r)
 			}
 			delete(m.ref.by, a)
 		}
@@ -63,6 +96,7 @@ func (m *Manager) refusedFrom(addr, reason string) {
 	case w == nil || now.Sub(w.start) >= refusedWindow:
 		var carried int64
 		if w != nil {
+			w.summary() // its timer stops: the new row carries the count
 			carried = w.suppressed
 		}
 		m.ref.by[addr] = &refusalWindow{start: now, rows: 1}
@@ -72,9 +106,33 @@ func (m *Manager) refusedFrom(addr, reason string) {
 		rows = append(rows, &hubv1.SessionRefused{Reason: reason})
 	default:
 		w.suppressed++
+		if w.suppressed == 1 {
+			after := m.ref.after
+			if after == nil {
+				after = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+			}
+			w.stop = after(refusedWindow-now.Sub(w.start), func() { m.refusedWindowEnded(addr, w) })
+		}
 	}
 	m.ref.mu.Unlock()
 	m.writeRefused(now, rows)
+}
+
+// refusedWindowEnded writes the summary of addr's window w when its minute
+// is over, if w is still addr's window.
+func (m *Manager) refusedWindowEnded(addr string, w *refusalWindow) {
+	m.ref.mu.Lock()
+	if m.ref.by[addr] != w {
+		m.ref.mu.Unlock()
+		return
+	}
+	delete(m.ref.by, addr)
+	w.stop = nil
+	r := w.summary()
+	m.ref.mu.Unlock()
+	if r != nil {
+		m.writeRefused(m.o.Now(), []*hubv1.SessionRefused{r})
+	}
 }
 
 // flushRefused writes the summary rows of every address with suppressed
@@ -86,8 +144,8 @@ func (m *Manager) flushRefused() {
 	var rows []*hubv1.SessionRefused
 	m.ref.mu.Lock()
 	for a, w := range m.ref.by {
-		if w.suppressed > 0 {
-			rows = append(rows, &hubv1.SessionRefused{Reason: refusedSuppressed, Suppressed: w.suppressed})
+		if r := w.summary(); r != nil {
+			rows = append(rows, r)
 		}
 		delete(m.ref.by, a)
 	}
