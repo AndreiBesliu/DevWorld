@@ -104,6 +104,7 @@ func (h *hubd) startRecording(ctx context.Context, o recordOptions) (step string
 		Catalog: h.cat, Recorder: rec, Live: h.live, Restream: r.restream, RecDir: h.layout.Rec, SegmentSecs: o.segmentSecs,
 		StateDir: h.layout.State, SDCard: sdCard, EventSources: h.cams.EventSources,
 		Health: h.comps.Set, Config: h.cfg, Audit: audit.Writer{}, Storage: recording.StoredStorage(h.cat), Log: h.log,
+		Snapshot: h.cams.Snapshot, ThumbsDir: h.layout.Thumbs, FreeExports: h.freeExports,
 	})
 	obs.mgr.Store(r.mgr)
 	h.comps.Set("recorder", hubv1.ComponentState_COMPONENT_STATE_OK, "")
@@ -179,8 +180,21 @@ func (o *recObserver) ChildLog(line string) {
 	}
 }
 
+// FirstPart logs a stream that records, and takes a thumbnail when a main
+// segment starts (T18).
 func (o *recObserver) FirstPart(cam recorder.CameraID, p recorder.Profile, _ time.Time) {
 	o.log.Info("recording", slog.String("camera_id", string(cam)), slog.String("profile", string(p)))
+	if m := o.mgr.Load(); m != nil && p == recorder.ProfileMain {
+		m.SegmentStarted(context.Background(), string(cam))
+	}
+}
+
+// freeExports is the emergency cleanup's first step: the finished exports.
+func (h *hubd) freeExports(ctx context.Context) int64 {
+	if h.playback == nil {
+		return 0
+	}
+	return h.playback.export.FreeSpace(ctx)
 }
 
 func (o *recObserver) Verified(r recorder.ReconcileReport) {

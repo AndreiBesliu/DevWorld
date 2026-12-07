@@ -245,3 +245,16 @@ Nici acum nu se vede nimic în aplicație: ecranele (timeline, player, export) v
 - **Task 2, timpul.** Prima variantă a interogării citea toate segmentele camerei de la începutul anului (p95 ≈ 100 ms); acum caută de la ultimul segment care începe înainte de interval (sau cu o oră înainte), iar p95 e ≈ 5 ms.
 - **Task 2, segmentul deschis.** Catalogul nu are rânduri `writing` (rândul se scrie la închiderea segmentului), deci `Timeline` întoarce doar segmentele închise; segmentul în curs îl adaugă redarea din fișierul `.part` (Task 4/6).
 - **Task 2, CI.** `TestTimeline_HUB20` rulează doar cu `IPCAM_HUB20=1`, într-un pas separat al jobului Linux (fără `-race`, ≈ 3 min); `TestHUB20_SizePerSegment` estimează mărimea pe un catalog mic, la fiecare rulare.
+- **Task 4, fără `CODECS`.** Un media playlist HLS nu poate purta `CODECS` (atributul e doar al master playlist-ului); clientul ia codecul din `EXT-X-MAP` (init-ul fMP4).
+- **Task 4/6, parcurgerea fMP4.** `playback/fmp4.go` citește init-ul și părțile cu codul lui; `diag`/`mi9` au parcurgerea lor din spike. Le unim când se atinge din nou spike-ul.
+- **Task 6, fereastra playlist-ului.** Un playlist acoperă o oră de la segmentul în care cade momentul cerut; după `EXT-X-ENDLIST` clientul deschide o redare nouă de unde s-a oprit cea veche.
+- **Task 6, `ReadRange` doar pe canal bulk.** Pe listenerul de debug (HTTP, fără sesiune) `ReadRange` și `DownloadExport` răspund `failed_precondition`: varianta „corpul HTTP după răspuns” din contract nu e implementată (aplicațiile folosesc doar sesiunea).
+- **Task 5/6, testul de răspuns în timpul unui bulk** (`TestSession_RPCResponsiveDuringBulk`) e în `rpc` (`TestPlayback_ReadRangeOnBulk`), cu un `ReadRange` real de ≈ 7 MiB și un `GetHubInfo` în timpul lui.
+- **Task 7, limita de 4 GiB.** Un MP4 cu `moov` la început are offset-uri pe 32 de biți (`stco`, mediacommon), deci limita efectivă e 4 GiB minus 16 MiB pentru `moov`.
+- **Task 7, segmentul deschis.** Exportul ia doar segmentele închise: ce e în segmentul în curs intră după ce acesta se închide; `actual` spune unde s-a oprit.
+- **Task 7, init-ul MediaMTX.** MediaMTX scrie în `moov` o cutie `udta/mtxi` (timpul de start) pe care mediacommon nu o citește; exportul o scoate din copia init-ului înainte de parsare (`TestExport_MediaMTXInit`). Testul e2e cu MediaMTX real a prins-o.
+- **Task 7, audio.** Pistele audio intră în export, aliniate la primul cadru video (eșantioanele de dinainte se lasă deoparte).
+- **Task 8, testele.** `TestSession_RefusedHelloAudited` e în `rpc` (acolo e clientul care face `Hello`); `TestSession_RefusedAuditRateLimited` e în `session`. Adresa de la distanță e doar cheia limitării, nu se scrie nicăieri. Rândul de sumar are motivul `suppressed`.
+- **Task 9, `tmp/`.** Era deja golit la pornire de `datadir.Ensure` (F1-01), nu a trebuit cod nou.
+- **Task 9, `TestE2E_TimelineAfterRecording`.** Simulatorul nu poate porni din nou după `Close`, deci testul verifică golul `camera_offline` după oprire, fără a doua parte de înregistrare.
+- **Task 9, CI.** Pachetul `playback` a fost adăugat în `PKGS` (lipsea).

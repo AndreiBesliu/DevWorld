@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
 	"github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1/hubv1connect"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onviftest"
@@ -194,13 +196,35 @@ func TestSentinel_Recording(t *testing.T) {
 		pass = "SENT" + "INEL-rec-pass"
 	)
 	r := startRecordingHubAs(t, user, pass)
-	waitFor(t, 60*time.Second, "an indexed segment", func() bool { return r.indexedSegments(t) >= 1 })
+	waitFor(t, 60*time.Second, "two indexed segments", func() bool { return r.indexedSegments(t) >= 2 })
+	// An export and a thumbnail (F1-05) are on the disk too.
+	exp := hubv1connect.NewExportServiceClient(http.DefaultClient, "http://"+r.addr)
+	now := time.Now()
+	created, err := exp.CreateExport(t.Context(), connect.NewRequest(&hubv1.CreateExportRequest{CameraId: r.camID,
+		Range: &hubv1.CreateExportRequest_Interval{Interval: &commonv1.TimeRange{
+			Start: timestamppb.New(now.Add(-time.Minute)), End: timestamppb.New(now)}}}))
+	if err != nil {
+		t.Fatalf("CreateExport: %v", err)
+	}
+	watch, err := exp.WatchExport(t.Context(), connect.NewRequest(&hubv1.WatchExportRequest{ExportId: created.Msg.GetExportId()}))
+	if err != nil {
+		t.Fatalf("WatchExport: %v", err)
+	}
+	for watch.Receive() {
+	}
+	if err := watch.Err(); err != nil {
+		t.Fatalf("WatchExport: %v", err)
+	}
+	waitFor(t, 30*time.Second, "a thumbnail", func() bool {
+		ents, _ := os.ReadDir(filepath.Join(r.data, "thumbs", r.camID))
+		return len(ents) > 0
+	})
 	r.stop()
 	if code := r.wait(t); code != exitOK {
 		t.Fatalf("serve exited with %d", code)
 	}
 	var walked []string
-	err := filepath.WalkDir(r.data, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(r.data, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -226,6 +250,15 @@ func TestSentinel_Recording(t *testing.T) {
 	}
 	if !run {
 		t.Errorf("no file under state/run in %v; want MediaMTX's configuration", walked)
+	}
+	for _, dir := range []string{"exports/", "thumbs/"} {
+		found := false
+		for _, p := range walked {
+			found = found || strings.HasPrefix(filepath.ToSlash(p), dir)
+		}
+		if !found {
+			t.Errorf("no file under %s in %v", dir, walked)
+		}
 	}
 	for _, s := range []string{user, pass} {
 		if strings.Contains(r.stderr.String(), s) {

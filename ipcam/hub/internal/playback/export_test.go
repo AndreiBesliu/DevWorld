@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
@@ -278,5 +279,33 @@ func TestExport_EventRange(t *testing.T) {
 	}
 	if _, _, _, err := e.x.EventRange(t.Context(), "nope"); !errors.Is(err, ErrExportNotFound) {
 		t.Fatalf("an unknown event: %v", err)
+	}
+}
+
+// TestExport_MediaMTXInit: an init with MediaMTX's udta (its start time)
+// is read; mediacommon alone refuses it.
+func TestExport_MediaMTXInit(t *testing.T) {
+	data := fixture(t, fixtureSpec{parts: []int{12}})
+	in, err := ReadInit(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// moov gets a udta child of a box mediacommon does not know.
+	udta := append([]byte{0, 0, 0, 60, 'u', 'd', 't', 'a', 0, 0, 0, 52, 'm', 't', 'x', 'i'}, make([]byte, 44)...)
+	moovAt := int(binary.BigEndian.Uint32(data)) // after the ftyp
+	moovLen := int(binary.BigEndian.Uint32(data[moovAt:]))
+	var b []byte
+	b = append(b, data[:moovAt+moovLen]...)
+	b = append(b, udta...)
+	binary.BigEndian.PutUint32(b[moovAt:], uint32(moovLen+len(udta))) //nolint:gosec // small
+	b = append(b, data[moovAt+moovLen:]...)
+	var direct fmp4.Init
+	if direct.Unmarshal(bytes.NewReader(b[:in.End+int64(len(udta))])) == nil {
+		t.Fatal("mediacommon reads the udta now: withoutUdta may go")
+	}
+	path := writeFixture(t, t.TempDir(), "m.mp4", b)
+	mi, err := readFMP4Init(path, in.End+int64(len(udta)))
+	if err != nil || len(mi.Tracks) != 1 {
+		t.Fatalf("init %+v, %v", mi, err)
 	}
 }

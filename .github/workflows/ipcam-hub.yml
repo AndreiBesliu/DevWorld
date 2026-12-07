@@ -57,7 +57,8 @@ jobs:
         ./hub/internal/audit/... ./hub/internal/cameras/... ./hub/internal/catalog/... ./hub/internal/config/...
         ./hub/internal/crypto/... ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/lanapi/...
         ./hub/internal/live/... ./hub/internal/logging/... ./hub/internal/pairing/... ./hub/internal/rpc/...
-        ./hub/internal/recording/... ./hub/internal/rtcbridge/... ./hub/internal/rules/... ./hub/internal/session/...
+        ./hub/internal/playback/... ./hub/internal/recording/... ./hub/internal/rtcbridge/... ./hub/internal/rules/...
+        ./hub/internal/session/...
         ./contract/gen/go/...
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +86,11 @@ jobs:
             go build -o "${RUNNER_TEMP}/bin/mediamtx${exe}" . &&
               echo "MEDIAMTX_BIN=${RUNNER_TEMP}/bin/mediamtx${exe}" >> "${GITHUB_ENV}"
           } 2>&1 | tee "${RUNNER_TEMP}/fork-build.log"
+      - name: Install ffprobe
+        # The export tests (F1-05) check an export with ffprobe; they fail
+        # instead of skipping on Linux (IPCAM_REQUIRE_FFPROBE below).
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Vet
         id: vet
         run: |
@@ -108,7 +114,10 @@ jobs:
         run: |
           set -o pipefail
           race=()
-          [[ "${RUNNER_OS}" == Linux ]] && race=(-race)
+          if [[ "${RUNNER_OS}" == Linux ]]; then
+            race=(-race)
+            export IPCAM_REQUIRE_FFPROBE=1
+          fi
           {
             go test -count=1 "${race[@]}" ${PKGS} &&
               go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_|TestE2E_|TestPorts_)' ./hub/cmd/ipcam-hub/

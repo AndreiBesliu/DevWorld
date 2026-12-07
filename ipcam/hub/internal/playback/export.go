@@ -2,8 +2,10 @@ package playback
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -233,6 +235,7 @@ func (e *Exporter) plan(ctx context.Context, cam string, fromMs, toMs int64) (ex
 		}
 		in, err := readFMP4Init(path, seg.InitEnd)
 		if err != nil {
+			e.d.Log.Warn("export: an init is unreadable", slog.String("segment_id", sp.ID), slog.String("error", err.Error()))
 			if len(p.segs) > 0 {
 				break
 			}
@@ -305,11 +308,49 @@ func readFMP4Init(path string, end int64) (*fmp4.Init, error) {
 		return nil, stripPath(err)
 	}
 	defer func() { _ = f.Close() }()
+	if end <= 0 || end > maxBody {
+		return nil, fmt.Errorf("playback: an init of %d bytes", end)
+	}
+	b := make([]byte, end)
+	if _, err := f.ReadAt(b, 0); err != nil {
+		return nil, stripPath(err)
+	}
 	var in fmp4.Init
-	if err := in.Unmarshal(io.NewSectionReader(f, 0, end)); err != nil {
+	if err := in.Unmarshal(bytes.NewReader(withoutUdta(b))); err != nil {
 		return nil, fmt.Errorf("playback: an init: %w", err)
 	}
 	return &in, nil
+}
+
+// withoutUdta is an init without the moov's udta, which MediaMTX writes
+// (its start time) and mediacommon cannot read.
+func withoutUdta(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for off := 0; off+8 <= len(b); {
+		n := int(binary.BigEndian.Uint32(b[off:]))
+		if n < 8 || off+n > len(b) {
+			return b
+		}
+		box := b[off : off+n]
+		if string(box[4:8]) == "moov" {
+			moov := append([]byte(nil), box[:8]...)
+			for c := 8; c+8 <= len(box); {
+				cn := int(binary.BigEndian.Uint32(box[c:]))
+				if cn < 8 || c+cn > len(box) {
+					return b
+				}
+				if string(box[c+4:c+8]) != "udta" {
+					moov = append(moov, box[c:c+cn]...)
+				}
+				c += cn
+			}
+			binary.BigEndian.PutUint32(moov, uint32(len(moov))) //nolint:gosec // at most maxBody
+			box = moov
+		}
+		out = append(out, box...)
+		off += n
+	}
+	return out
 }
 
 // sameInit reports whether two inits have the same tracks and codecs.

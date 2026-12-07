@@ -120,6 +120,7 @@ type e2eClient struct {
 	mu      sync.Mutex
 	frames  map[uint64][]*rtcv1.Frame
 	firstAt map[string]time.Time // track id -> first RTP packet
+	bulks   map[string]*e2eBulk  // the hub's bulk channels, by label
 }
 
 // connect offers over LanService and checks the answer's signature.
@@ -141,7 +142,8 @@ func (d *device) connect(t *testing.T, lan *lanClient, slots int) *e2eClient {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	c := &e2eClient{pc: pc, frames: map[uint64][]*rtcv1.Frame{}, firstAt: map[string]time.Time{}}
+	c := &e2eClient{pc: pc, frames: map[uint64][]*rtcv1.Frame{}, firstAt: map[string]time.Time{}, bulks: map[string]*e2eBulk{}}
+	pc.OnDataChannel(c.onBulk)
 	for range slots {
 		if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
 			t.Fatal(err)
