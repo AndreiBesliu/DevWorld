@@ -229,8 +229,8 @@ func (s *Session) readRTCP(sl *slot) {
 // onDataChannel serves the client's "rpc" channel through the bridge.
 func (s *Session) onDataChannel(dc *webrtc.DataChannel) {
 	if dc.Label() != "rpc" {
-		// "bulk/<call_id>" channels come with MSE (F1-06); until then no
-		// other channel is served, nor kept.
+		// The hub opens the bulk channels (§7.6): a channel the client
+		// opens other than "rpc" is neither served nor kept.
 		dc.OnOpen(func() { _ = dc.Close() })
 		return
 	}
@@ -254,8 +254,9 @@ func (s *Session) onDataChannel(dc *webrtc.DataChannel) {
 		},
 		// The bridge sent the refusal's close frame (a call before
 		// Hello): let it leave before the connection closes.
-		OnFatal: func(error) { s.closeSoon() },
-		Log:     s.log,
+		OnFatal:  func(error) { s.closeSoon() },
+		OpenBulk: s.openBulk,
+		Log:      s.log,
 	})
 	s.bridge = b
 	s.mu.Unlock()
