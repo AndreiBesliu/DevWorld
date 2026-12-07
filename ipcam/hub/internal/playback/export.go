@@ -714,7 +714,9 @@ func (e *Exporter) progress(ctx context.Context, id string) (ExportProgress, <-c
 			FileName: exportFileName(e.d.Name(ctx, x.Cam), x.FromMs)}
 	}
 	if x.FinishedMs > 0 && (x.State == catalog.ExportDone || x.State == catalog.ExportFailed) {
-		p.State = x.State
+		// The row is final: the job read above may predate it (its start
+		// not yet moved to the first keyframe).
+		p.State, p.FromMs, p.ToMs = x.State, x.FromMs, x.ToMs
 		p.ExpiresMs = x.FinishedMs + ExportKeep.Milliseconds()
 		if x.State == catalog.ExportDone {
 			p.Written = x.Bytes
