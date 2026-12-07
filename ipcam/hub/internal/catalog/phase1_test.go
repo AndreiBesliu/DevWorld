@@ -21,6 +21,9 @@ var phase1Columns = map[string][]string{
 	"events": {"id", "camera_id", "source", "kind", "start_ms", "end_ms", "received_ms"},
 	"segments": {"id", "camera_id", "profile", "local_path", "start_ms", "end_ms", "bytes", "encrypted", "local_state", "verified_at_ms",
 		"codec", "sha256", "has_event", "motion_fallback", "in_ring", "part_index"},
+	"gaps":           {"id", "camera_id", "profile", "start_ms", "end_ms", "reason"},
+	"thumbnails":     {"id", "camera_id", "at_ms", "path", "bytes"},
+	"exports":        {"id", "camera_id", "from_ms", "to_ms", "path", "bytes", "sha256", "state", "created_ms", "finished_ms", "device_id"},
 	"camera_streams": {"camera_id", "profile", "codec", "width", "height", "fps", "gop", "bitrate_kbps", "b_frames", "smart_codec", "onvif_token"},
 }
 

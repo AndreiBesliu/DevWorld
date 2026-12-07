@@ -113,6 +113,15 @@ jobs:
             go test -count=1 "${race[@]}" ${PKGS} &&
               go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_|TestE2E_|TestPorts_)' ./hub/cmd/ipcam-hub/
           } 2>&1 | tee "${RUNNER_TEMP}/test.log"
+      - name: Timeline at scale (HUB-20)
+        # Builds a year's catalog of 16 cameras (≈ 4 GB, ≈ 3 min) once, on Linux only.
+        if: runner.os == 'Linux'
+        id: hub20
+        env:
+          IPCAM_HUB20: '1'
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run '^TestTimeline_HUB20$' ./hub/internal/catalog/ 2>&1 | tee "${RUNNER_TEMP}/hub20.log"
       - name: Fuzz the UpdateSettings and AddCamera handlers and the rtc.v1 frame decoder
         if: runner.os == 'Linux'
         id: fuzz
