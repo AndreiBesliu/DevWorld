@@ -226,6 +226,7 @@ func (m *Manager) onEvent(ctx context.Context, id string, e events.Event) {
 		m.d.Log.Warn("recording start motion", slog.String("camera_id", id), slog.String("error", err.Error()))
 		return
 	}
+	m.thumb(ctx, id, "event")
 	// The segments already closed within the pre-roll keep the event too.
 	if err := m.d.Catalog.MarkEventSegments(ctx, id, pre, post, e.AtMs-pre); err != nil {
 		m.d.Log.Warn("recording mark segments", slog.String("camera_id", id), slog.String("error", err.Error()))

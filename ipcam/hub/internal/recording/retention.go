@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recorder"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/rules"
 )
 
@@ -163,16 +164,19 @@ func (m *Manager) evict(ctx context.Context, ids []string, why string) int64 {
 	if len(ids) == 0 {
 		return 0
 	}
-	paths, err := m.d.Catalog.EvictSegments(ctx, ids)
+	segs, err := m.d.Catalog.EvictSegments(ctx, ids)
 	if err != nil {
 		m.d.Log.Warn("evict segments", slog.String("error", err.Error()))
 		return 0
 	}
 	var freed int64
-	for _, p := range paths {
-		freed += m.removeSegment(ctx, p)
+	for _, s := range segs {
+		freed += m.removeSegment(ctx, s.Path)
+		if s.Profile == string(recorder.ProfileMain) {
+			m.deleteThumbs(ctx, s.Cam, s.StartMs, s.EndMs)
+		}
 	}
-	m.d.Log.Info("segments deleted", slog.String("by", why), slog.Int("segments", len(paths)), slog.Int64("bytes", freed))
+	m.d.Log.Info("segments deleted", slog.String("by", why), slog.Int("segments", len(segs)), slog.Int64("bytes", freed))
 	return freed
 }
 

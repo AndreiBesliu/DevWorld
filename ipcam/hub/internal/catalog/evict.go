@@ -11,14 +11,20 @@ import (
 // still be one 'deleted' gap: a segment's boundary moves by a part or so.
 const deletedMergeMs = 2_000
 
+// Evicted is a segment that EvictSegments marked evicted.
+type Evicted struct {
+	Path, Cam, Profile string
+	StartMs, EndMs     int64
+}
+
 // EvictSegments marks the complete segments of ids evicted in one
-// transaction and returns their paths. Their files go next (RemoveEvicted's
+// transaction and returns them. Their files go next (RemoveEvicted's
 // caller), then their rows (ForgetEvicted), so that a crash between the two
 // leaves a row that says the file is to go. Their time becomes a 'deleted'
 // gap, merged with the stream's deleted gap next to it, so that the
 // timeline shows it (X1).
-func (db *DB) EvictSegments(ctx context.Context, ids []string) ([]string, error) {
-	var paths []string
+func (db *DB) EvictSegments(ctx context.Context, ids []string) ([]Evicted, error) {
+	var out []Evicted
 	err := db.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, id := range ids {
 			var path, cam, profile string
@@ -32,7 +38,7 @@ func (db *DB) EvictSegments(ctx context.Context, ids []string) ([]string, error)
 			case err != nil:
 				return err
 			}
-			paths = append(paths, path)
+			out = append(out, Evicted{Path: path, Cam: cam, Profile: profile, StartMs: start, EndMs: end})
 			if err := mergeDeleted(ctx, tx, cam, profile, start, end); err != nil {
 				return err
 			}
@@ -42,7 +48,7 @@ func (db *DB) EvictSegments(ctx context.Context, ids []string) ([]string, error)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: evict segments: %w", err)
 	}
-	return paths, nil
+	return out, nil
 }
 
 // EvictedPaths are the paths of the evicted segments whose rows are still
