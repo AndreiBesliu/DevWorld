@@ -102,7 +102,7 @@ func newRTCHub(t *testing.T, o rtcOptions) *rtcHub {
 	}
 	m, err := session.New(session.Options{Live: g, Identity: id, HubID: testHubID, Protocol: testProtocol, Trust: p.Trusted,
 		Handler: New(deps), Authorize: Authorize, Tier: health.TierH2, OnClose: o.onClose,
-		ConnectTimeout: o.connectTimeout})
+		ConnectTimeout: o.connectTimeout, Audit: func(ctx context.Context, e audit.Event) error { return audit.Append(ctx, db, e) }})
 	if err != nil {
 		t.Fatal(err)
 	}

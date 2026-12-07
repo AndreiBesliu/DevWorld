@@ -250,7 +250,11 @@ func (s *Session) onDataChannel(dc *webrtc.DataChannel) {
 			if s.m.o.Authorize == nil {
 				return nil
 			}
-			return s.m.o.Authorize(ctx, s, procedure)
+			err := s.m.o.Authorize(ctx, s, procedure)
+			if errors.Is(err, rtcbridge.ErrEndSession) {
+				s.m.refused(s, "call_before_hello")
+			}
+			return err
 		},
 		// The bridge sent the refusal's close frame (a call before
 		// Hello): let it leave before the connection closes.
