@@ -72,3 +72,10 @@ message DownloadExportResponse {
   // The whole file's SHA-256.
   bytes sha256 = 2;
 }
+
+// ExportCreated is the audit details of "export.create" (P5): the asked
+// interval and the estimated size.
+message ExportCreated {
+  ipcam.common.v1.TimeRange range = 1;
+  int64 estimated_bytes = 2;
+}

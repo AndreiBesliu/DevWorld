@@ -8,6 +8,7 @@ package hubv1
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	v1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -488,11 +489,57 @@ func (*ClosePlaybackResponse) Descriptor() ([]byte, []int) {
 	return file_ipcam_hub_v1_playback_proto_rawDescGZIP(), []int{7}
 }
 
+// PlaybackOpened is the audit details of "playback.open" (P5): the span
+// of the opened playlist.
+type PlaybackOpened struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Range         *v1.TimeRange          `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybackOpened) Reset() {
+	*x = PlaybackOpened{}
+	mi := &file_ipcam_hub_v1_playback_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybackOpened) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybackOpened) ProtoMessage() {}
+
+func (x *PlaybackOpened) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_hub_v1_playback_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybackOpened.ProtoReflect.Descriptor instead.
+func (*PlaybackOpened) Descriptor() ([]byte, []int) {
+	return file_ipcam_hub_v1_playback_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PlaybackOpened) GetRange() *v1.TimeRange {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
 var File_ipcam_hub_v1_playback_proto protoreflect.FileDescriptor
 
 const file_ipcam_hub_v1_playback_proto_rawDesc = "" +
 	"\n" +
-	"\x1bipcam/hub/v1/playback.proto\x12\fipcam.hub.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa9\x01\n" +
+	"\x1bipcam/hub/v1/playback.proto\x12\fipcam.hub.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1aipcam/common/v1/time.proto\"\xa9\x01\n" +
 	"\x13OpenPlaybackRequest\x12%\n" +
 	"\tcamera_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\bcameraId\x122\n" +
 	"\x02at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\x02at\x127\n" +
@@ -520,7 +567,9 @@ const file_ipcam_hub_v1_playback_proto_rawDesc = "" +
 	"\x14ClosePlaybackRequest\x12(\n" +
 	"\vplayback_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\n" +
 	"playbackId\"\x17\n" +
-	"\x15ClosePlaybackResponse*N\n" +
+	"\x15ClosePlaybackResponse\"B\n" +
+	"\x0ePlaybackOpened\x120\n" +
+	"\x05range\x18\x01 \x01(\v2\x1a.ipcam.common.v1.TimeRangeR\x05range*N\n" +
 	"\x0fPlaybackQuality\x12 \n" +
 	"\x1cPLAYBACK_QUALITY_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15PLAYBACK_QUALITY_MAIN\x10\x012\xee\x02\n" +
@@ -544,7 +593,7 @@ func file_ipcam_hub_v1_playback_proto_rawDescGZIP() []byte {
 }
 
 var file_ipcam_hub_v1_playback_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ipcam_hub_v1_playback_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_ipcam_hub_v1_playback_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_ipcam_hub_v1_playback_proto_goTypes = []any{
 	(PlaybackQuality)(0),          // 0: ipcam.hub.v1.PlaybackQuality
 	(*OpenPlaybackRequest)(nil),   // 1: ipcam.hub.v1.OpenPlaybackRequest
@@ -555,26 +604,29 @@ var file_ipcam_hub_v1_playback_proto_goTypes = []any{
 	(*ReadRangeResponse)(nil),     // 6: ipcam.hub.v1.ReadRangeResponse
 	(*ClosePlaybackRequest)(nil),  // 7: ipcam.hub.v1.ClosePlaybackRequest
 	(*ClosePlaybackResponse)(nil), // 8: ipcam.hub.v1.ClosePlaybackResponse
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 10: google.protobuf.Duration
+	(*PlaybackOpened)(nil),        // 9: ipcam.hub.v1.PlaybackOpened
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 11: google.protobuf.Duration
+	(*v1.TimeRange)(nil),          // 12: ipcam.common.v1.TimeRange
 }
 var file_ipcam_hub_v1_playback_proto_depIdxs = []int32{
-	9,  // 0: ipcam.hub.v1.OpenPlaybackRequest.at:type_name -> google.protobuf.Timestamp
+	10, // 0: ipcam.hub.v1.OpenPlaybackRequest.at:type_name -> google.protobuf.Timestamp
 	0,  // 1: ipcam.hub.v1.OpenPlaybackRequest.quality:type_name -> ipcam.hub.v1.PlaybackQuality
-	10, // 2: ipcam.hub.v1.OpenPlaybackResponse.start_offset:type_name -> google.protobuf.Duration
-	1,  // 3: ipcam.hub.v1.PlaybackService.OpenPlayback:input_type -> ipcam.hub.v1.OpenPlaybackRequest
-	3,  // 4: ipcam.hub.v1.PlaybackService.GetPlaylist:input_type -> ipcam.hub.v1.GetPlaylistRequest
-	5,  // 5: ipcam.hub.v1.PlaybackService.ReadRange:input_type -> ipcam.hub.v1.ReadRangeRequest
-	7,  // 6: ipcam.hub.v1.PlaybackService.ClosePlayback:input_type -> ipcam.hub.v1.ClosePlaybackRequest
-	2,  // 7: ipcam.hub.v1.PlaybackService.OpenPlayback:output_type -> ipcam.hub.v1.OpenPlaybackResponse
-	4,  // 8: ipcam.hub.v1.PlaybackService.GetPlaylist:output_type -> ipcam.hub.v1.GetPlaylistResponse
-	6,  // 9: ipcam.hub.v1.PlaybackService.ReadRange:output_type -> ipcam.hub.v1.ReadRangeResponse
-	8,  // 10: ipcam.hub.v1.PlaybackService.ClosePlayback:output_type -> ipcam.hub.v1.ClosePlaybackResponse
-	7,  // [7:11] is the sub-list for method output_type
-	3,  // [3:7] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	11, // 2: ipcam.hub.v1.OpenPlaybackResponse.start_offset:type_name -> google.protobuf.Duration
+	12, // 3: ipcam.hub.v1.PlaybackOpened.range:type_name -> ipcam.common.v1.TimeRange
+	1,  // 4: ipcam.hub.v1.PlaybackService.OpenPlayback:input_type -> ipcam.hub.v1.OpenPlaybackRequest
+	3,  // 5: ipcam.hub.v1.PlaybackService.GetPlaylist:input_type -> ipcam.hub.v1.GetPlaylistRequest
+	5,  // 6: ipcam.hub.v1.PlaybackService.ReadRange:input_type -> ipcam.hub.v1.ReadRangeRequest
+	7,  // 7: ipcam.hub.v1.PlaybackService.ClosePlayback:input_type -> ipcam.hub.v1.ClosePlaybackRequest
+	2,  // 8: ipcam.hub.v1.PlaybackService.OpenPlayback:output_type -> ipcam.hub.v1.OpenPlaybackResponse
+	4,  // 9: ipcam.hub.v1.PlaybackService.GetPlaylist:output_type -> ipcam.hub.v1.GetPlaylistResponse
+	6,  // 10: ipcam.hub.v1.PlaybackService.ReadRange:output_type -> ipcam.hub.v1.ReadRangeResponse
+	8,  // 11: ipcam.hub.v1.PlaybackService.ClosePlayback:output_type -> ipcam.hub.v1.ClosePlaybackResponse
+	8,  // [8:12] is the sub-list for method output_type
+	4,  // [4:8] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_ipcam_hub_v1_playback_proto_init() }
@@ -588,7 +640,7 @@ func file_ipcam_hub_v1_playback_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipcam_hub_v1_playback_proto_rawDesc), len(file_ipcam_hub_v1_playback_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -39,3 +39,12 @@ message HelloResponse {
   ipcam.common.v1.Grant grant = 3;
   bytes signature = 4;
 }
+
+// SessionRefused is the audit details of "session.refused" (P5): why a
+// session's Hello, or a call before it, was refused, with no key or
+// signature; suppressed counts the refusals of the same address left out
+// in the minute before this row.
+message SessionRefused {
+  string reason = 1;
+  int64 suppressed = 2;
+}

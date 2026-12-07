@@ -467,6 +467,60 @@ func (x *DownloadExportResponse) GetSha256() []byte {
 	return nil
 }
 
+// ExportCreated is the audit details of "export.create" (P5): the asked
+// interval and the estimated size.
+type ExportCreated struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Range          *v1.TimeRange          `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
+	EstimatedBytes int64                  `protobuf:"varint,2,opt,name=estimated_bytes,json=estimatedBytes,proto3" json:"estimated_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExportCreated) Reset() {
+	*x = ExportCreated{}
+	mi := &file_ipcam_hub_v1_export_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExportCreated) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExportCreated) ProtoMessage() {}
+
+func (x *ExportCreated) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_hub_v1_export_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExportCreated.ProtoReflect.Descriptor instead.
+func (*ExportCreated) Descriptor() ([]byte, []int) {
+	return file_ipcam_hub_v1_export_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ExportCreated) GetRange() *v1.TimeRange {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+func (x *ExportCreated) GetEstimatedBytes() int64 {
+	if x != nil {
+		return x.EstimatedBytes
+	}
+	return 0
+}
+
 var File_ipcam_hub_v1_export_proto protoreflect.FileDescriptor
 
 const file_ipcam_hub_v1_export_proto_rawDesc = "" +
@@ -495,7 +549,10 @@ const file_ipcam_hub_v1_export_proto_rawDesc = "" +
 	"\x06offset\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\x06offset\"H\n" +
 	"\x16DownloadExportResponse\x12\x16\n" +
 	"\x06length\x18\x01 \x01(\x03R\x06length\x12\x16\n" +
-	"\x06sha256\x18\x02 \x01(\fR\x06sha256*\x8e\x01\n" +
+	"\x06sha256\x18\x02 \x01(\fR\x06sha256\"j\n" +
+	"\rExportCreated\x120\n" +
+	"\x05range\x18\x01 \x01(\v2\x1a.ipcam.common.v1.TimeRangeR\x05range\x12'\n" +
+	"\x0festimated_bytes\x18\x02 \x01(\x03R\x0eestimatedBytes*\x8e\x01\n" +
 	"\vExportState\x12\x1c\n" +
 	"\x18EXPORT_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13EXPORT_STATE_QUEUED\x10\x01\x12\x18\n" +
@@ -521,7 +578,7 @@ func file_ipcam_hub_v1_export_proto_rawDescGZIP() []byte {
 }
 
 var file_ipcam_hub_v1_export_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ipcam_hub_v1_export_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_ipcam_hub_v1_export_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_ipcam_hub_v1_export_proto_goTypes = []any{
 	(ExportState)(0),               // 0: ipcam.hub.v1.ExportState
 	(*CreateExportRequest)(nil),    // 1: ipcam.hub.v1.CreateExportRequest
@@ -530,25 +587,27 @@ var file_ipcam_hub_v1_export_proto_goTypes = []any{
 	(*WatchExportResponse)(nil),    // 4: ipcam.hub.v1.WatchExportResponse
 	(*DownloadExportRequest)(nil),  // 5: ipcam.hub.v1.DownloadExportRequest
 	(*DownloadExportResponse)(nil), // 6: ipcam.hub.v1.DownloadExportResponse
-	(*v1.TimeRange)(nil),           // 7: ipcam.common.v1.TimeRange
-	(*timestamppb.Timestamp)(nil),  // 8: google.protobuf.Timestamp
+	(*ExportCreated)(nil),          // 7: ipcam.hub.v1.ExportCreated
+	(*v1.TimeRange)(nil),           // 8: ipcam.common.v1.TimeRange
+	(*timestamppb.Timestamp)(nil),  // 9: google.protobuf.Timestamp
 }
 var file_ipcam_hub_v1_export_proto_depIdxs = []int32{
-	7, // 0: ipcam.hub.v1.CreateExportRequest.interval:type_name -> ipcam.common.v1.TimeRange
+	8, // 0: ipcam.hub.v1.CreateExportRequest.interval:type_name -> ipcam.common.v1.TimeRange
 	0, // 1: ipcam.hub.v1.WatchExportResponse.state:type_name -> ipcam.hub.v1.ExportState
-	7, // 2: ipcam.hub.v1.WatchExportResponse.actual:type_name -> ipcam.common.v1.TimeRange
-	8, // 3: ipcam.hub.v1.WatchExportResponse.expires:type_name -> google.protobuf.Timestamp
-	1, // 4: ipcam.hub.v1.ExportService.CreateExport:input_type -> ipcam.hub.v1.CreateExportRequest
-	3, // 5: ipcam.hub.v1.ExportService.WatchExport:input_type -> ipcam.hub.v1.WatchExportRequest
-	5, // 6: ipcam.hub.v1.ExportService.DownloadExport:input_type -> ipcam.hub.v1.DownloadExportRequest
-	2, // 7: ipcam.hub.v1.ExportService.CreateExport:output_type -> ipcam.hub.v1.CreateExportResponse
-	4, // 8: ipcam.hub.v1.ExportService.WatchExport:output_type -> ipcam.hub.v1.WatchExportResponse
-	6, // 9: ipcam.hub.v1.ExportService.DownloadExport:output_type -> ipcam.hub.v1.DownloadExportResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	8, // 2: ipcam.hub.v1.WatchExportResponse.actual:type_name -> ipcam.common.v1.TimeRange
+	9, // 3: ipcam.hub.v1.WatchExportResponse.expires:type_name -> google.protobuf.Timestamp
+	8, // 4: ipcam.hub.v1.ExportCreated.range:type_name -> ipcam.common.v1.TimeRange
+	1, // 5: ipcam.hub.v1.ExportService.CreateExport:input_type -> ipcam.hub.v1.CreateExportRequest
+	3, // 6: ipcam.hub.v1.ExportService.WatchExport:input_type -> ipcam.hub.v1.WatchExportRequest
+	5, // 7: ipcam.hub.v1.ExportService.DownloadExport:input_type -> ipcam.hub.v1.DownloadExportRequest
+	2, // 8: ipcam.hub.v1.ExportService.CreateExport:output_type -> ipcam.hub.v1.CreateExportResponse
+	4, // 9: ipcam.hub.v1.ExportService.WatchExport:output_type -> ipcam.hub.v1.WatchExportResponse
+	6, // 10: ipcam.hub.v1.ExportService.DownloadExport:output_type -> ipcam.hub.v1.DownloadExportResponse
+	8, // [8:11] is the sub-list for method output_type
+	5, // [5:8] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_ipcam_hub_v1_export_proto_init() }
@@ -566,7 +625,7 @@ func file_ipcam_hub_v1_export_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipcam_hub_v1_export_proto_rawDesc), len(file_ipcam_hub_v1_export_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -5,6 +5,7 @@ package ipcam.hub.v1;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/time.proto";
 
 // PlaybackService plays the hub's recordings (§7.8, §8.5 steps 2-5): an
 // HLS fMP4 playlist built from the catalog, whose bytes the client reads
@@ -84,3 +85,9 @@ message ClosePlaybackRequest {
 }
 
 message ClosePlaybackResponse {}
+
+// PlaybackOpened is the audit details of "playback.open" (P5): the span
+// of the opened playlist.
+message PlaybackOpened {
+  ipcam.common.v1.TimeRange range = 1;
+}

@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ipcam/hub/v1/session.proto.
  */
 export const file_ipcam_hub_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("ChppcGNhbS9odWIvdjEvc2Vzc2lvbi5wcm90bxIMaXBjYW0uaHViLnYxIsEBCgxIZWxsb1JlcXVlc3QSNwoIcHJvdG9jb2wYASABKAsyHS5pcGNhbS5jb21tb24udjEuUHJvdG9jb2xJbmZvQga6SAPIAQESJQoRZGV2aWNlX3B1YmxpY19rZXkYAiABKAxCCrpIB3oFEBoYgAESHQoMY2xpZW50X25vbmNlGAMgASgMQge6SAR6AmggEhoKCXNpZ25hdHVyZRgEIAEoDEIHukgEegJoQEoECAUQBlIQZW5yb2xsbWVudF9wcm9vZiKKAQoNSGVsbG9SZXNwb25zZRIOCgZodWJfaWQYASABKAkSLwoIcHJvdG9jb2wYAiABKAsyHS5pcGNhbS5jb21tb24udjEuUHJvdG9jb2xJbmZvEiUKBWdyYW50GAMgASgLMhYuaXBjYW0uY29tbW9uLnYxLkdyYW50EhEKCXNpZ25hdHVyZRgEIAEoDDJSCg5TZXNzaW9uU2VydmljZRJACgVIZWxsbxIaLmlwY2FtLmh1Yi52MS5IZWxsb1JlcXVlc3QaGy5pcGNhbS5odWIudjEuSGVsbG9SZXNwb25zZUK9AQoQY29tLmlwY2FtLmh1Yi52MUIMU2Vzc2lvblByb3RvUAFaSWdpdGh1Yi5jb20vQW5kcmVpQmVzbGl1L0RldldvcmxkL2lwY2FtL2NvbnRyYWN0L2dlbi9nby9pcGNhbS9odWIvdjE7aHVidjGiAgNJSFiqAgxJcGNhbS5IdWIuVjHKAgxJcGNhbVxIdWJcVjHiAhhJcGNhbVxIdWJcVjFcR1BCTWV0YWRhdGHqAg5JcGNhbTo6SHViOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_ipcam_common_v1_permission, file_ipcam_common_v1_protocol]);
+  fileDesc("ChppcGNhbS9odWIvdjEvc2Vzc2lvbi5wcm90bxIMaXBjYW0uaHViLnYxIsEBCgxIZWxsb1JlcXVlc3QSNwoIcHJvdG9jb2wYASABKAsyHS5pcGNhbS5jb21tb24udjEuUHJvdG9jb2xJbmZvQga6SAPIAQESJQoRZGV2aWNlX3B1YmxpY19rZXkYAiABKAxCCrpIB3oFEBoYgAESHQoMY2xpZW50X25vbmNlGAMgASgMQge6SAR6AmggEhoKCXNpZ25hdHVyZRgEIAEoDEIHukgEegJoQEoECAUQBlIQZW5yb2xsbWVudF9wcm9vZiKKAQoNSGVsbG9SZXNwb25zZRIOCgZodWJfaWQYASABKAkSLwoIcHJvdG9jb2wYAiABKAsyHS5pcGNhbS5jb21tb24udjEuUHJvdG9jb2xJbmZvEiUKBWdyYW50GAMgASgLMhYuaXBjYW0uY29tbW9uLnYxLkdyYW50EhEKCXNpZ25hdHVyZRgEIAEoDCI0Cg5TZXNzaW9uUmVmdXNlZBIOCgZyZWFzb24YASABKAkSEgoKc3VwcHJlc3NlZBgCIAEoAzJSCg5TZXNzaW9uU2VydmljZRJACgVIZWxsbxIaLmlwY2FtLmh1Yi52MS5IZWxsb1JlcXVlc3QaGy5pcGNhbS5odWIudjEuSGVsbG9SZXNwb25zZUK9AQoQY29tLmlwY2FtLmh1Yi52MUIMU2Vzc2lvblByb3RvUAFaSWdpdGh1Yi5jb20vQW5kcmVpQmVzbGl1L0RldldvcmxkL2lwY2FtL2NvbnRyYWN0L2dlbi9nby9pcGNhbS9odWIvdjE7aHVidjGiAgNJSFiqAgxJcGNhbS5IdWIuVjHKAgxJcGNhbVxIdWJcVjHiAhhJcGNhbVxIdWJcVjFcR1BCTWV0YWRhdGHqAg5JcGNhbTo6SHViOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_ipcam_common_v1_permission, file_ipcam_common_v1_protocol]);
 
 /**
  * HelloRequest binds the device to the session's DTLS channel: signature
@@ -90,6 +90,33 @@ export type HelloResponse = Message<"ipcam.hub.v1.HelloResponse"> & {
  */
 export const HelloResponseSchema: GenMessage<HelloResponse> = /*@__PURE__*/
   messageDesc(file_ipcam_hub_v1_session, 1);
+
+/**
+ * SessionRefused is the audit details of "session.refused" (P5): why a
+ * session's Hello, or a call before it, was refused, with no key or
+ * signature; suppressed counts the refusals of the same address left out
+ * in the minute before this row.
+ *
+ * @generated from message ipcam.hub.v1.SessionRefused
+ */
+export type SessionRefused = Message<"ipcam.hub.v1.SessionRefused"> & {
+  /**
+   * @generated from field: string reason = 1;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: int64 suppressed = 2;
+   */
+  suppressed: bigint;
+};
+
+/**
+ * Describes the message ipcam.hub.v1.SessionRefused.
+ * Use `create(SessionRefusedSchema)` to create a new message.
+ */
+export const SessionRefusedSchema: GenMessage<SessionRefused> = /*@__PURE__*/
+  messageDesc(file_ipcam_hub_v1_session, 2);
 
 /**
  * SessionService authenticates a WebRTC session (spec 7.8, CTR-10). Hello
