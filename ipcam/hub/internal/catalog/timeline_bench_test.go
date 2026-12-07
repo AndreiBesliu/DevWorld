@@ -20,7 +20,7 @@ const (
 	hub20Days        = 365
 	hub20SegsPerDay  = 288
 	hub20SegMs       = 300_000
-	hub20MaxBytes    = 4 << 30 // HUB-20 says 2 GB; amended to 4 GB (see the plan's deviations)
+	hub20MaxBytes    = 4 << 30 // HUB-20, amended from 2 GB to 4 GB on 2026-12-07
 	hub20P95         = 50 * time.Millisecond
 	hub20Samples     = 100
 	hub20CatalogFile = "ipcam-hub20-catalog.db"

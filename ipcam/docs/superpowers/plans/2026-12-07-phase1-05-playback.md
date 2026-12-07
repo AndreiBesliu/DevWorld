@@ -48,7 +48,7 @@ Nici acum nu se vede nimic în aplicație: ecranele (timeline, player, export) v
 - At most 4 open playbacks per session and 8 on the hub; the 5th or 9th gets `resource_exhausted`. An open playback ends at `ClosePlayback`, at the session's end, or after 2 min without a call.
 
 **Timeline**
-- `GetTimeline` for 24 h of one camera answers in ≤ 50 ms from a catalog of one year × 16 cameras, and that catalog is ≤ 2 GB (HUB-20). Benchmark in Task 2, run in CI with a limit.
+- `GetTimeline` for 24 h of one camera answers in ≤ 50 ms from a catalog of one year × 16 cameras, and that catalog is ≤ 4 GB (HUB-20, amended 2026-12-07). Benchmark in Task 2, run in CI with a limit.
 
 **Export**
 - The file passes `ffprobe` with no error, its duration is within ±1 s of the request (keyframe alignment), and `moov` comes before `mdat` (FLW-19).
@@ -241,7 +241,7 @@ Nici acum nu se vede nimic în aplicație: ecranele (timeline, player, export) v
 
 ## Abateri de la plan, în timpul execuției
 
-- **Task 2, HUB-20 (mărimea catalogului).** Pe catalogul sintetic de un an × 16 camere, cu `part_index` real (300 de părți de 1 s pe segment, codat ca în F1-04), `catalog.db` are ≈ 3,7 GB, nu ≤ 2 GB. Doar `part_index` are ≈ 1,8 KB pe segment (3 octeți pentru mărimea fiecărei părți, care e peste 16 KiB la orice flux principal); chiar comprimat (≈ 0,9 KB) plus rândurile și indexurile (≈ 0,55 KB), tot depășește 2 GB. Propunere (cerere de aprobare): limita HUB-20 devine ≤ 4 GB (≈ 0,002 % din video-ul aceluiași an). Testul verifică 4 GB până la răspuns.
+- **Task 2, HUB-20 (mărimea catalogului).** Pe catalogul sintetic de un an × 16 camere, cu `part_index` real (300 de părți de 1 s pe segment, codat ca în F1-04), `catalog.db` are ≈ 3,7 GB, nu ≤ 2 GB. Doar `part_index` are ≈ 1,8 KB pe segment (3 octeți pentru mărimea fiecărei părți, care e peste 16 KiB la orice flux principal); chiar comprimat (≈ 0,9 KB) plus rândurile și indexurile (≈ 0,55 KB), tot depășește 2 GB. Andy a aprobat pe 2026-12-07 ca limita HUB-20 să devină ≤ 4 GB (≈ 0,002 % din video-ul aceluiași an). Testul verifică 4 GB.
 - **Task 2, timpul.** Prima variantă a interogării citea toate segmentele camerei de la începutul anului (p95 ≈ 100 ms); acum caută de la ultimul segment care începe înainte de interval (sau cu o oră înainte), iar p95 e ≈ 5 ms.
 - **Task 2, segmentul deschis.** Catalogul nu are rânduri `writing` (rândul se scrie la închiderea segmentului), deci `Timeline` întoarce doar segmentele închise; segmentul în curs îl adaugă redarea din fișierul `.part` (Task 4/6).
 - **Task 2, CI.** `TestTimeline_HUB20` rulează doar cu `IPCAM_HUB20=1`, într-un pas separat al jobului Linux (fără `-race`, ≈ 3 min); `TestHUB20_SizePerSegment` estimează mărimea pe un catalog mic, la fiecare rulare.
