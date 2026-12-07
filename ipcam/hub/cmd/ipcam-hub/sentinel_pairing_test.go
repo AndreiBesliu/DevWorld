@@ -51,7 +51,7 @@ func TestSentinel_PairingSecretAndKeys(t *testing.T) {
 				t.Setenv("IPCAM_DOCKER", "1")
 			}
 			data := t.TempDir()
-			h := startServe(t, data)
+			h := startServe(t, data, recordArgs(t)...)
 			tk, err := pairing.ReadTicketFile(filepath.Join(data, "pairing", "ticket.txt"))
 			if err != nil {
 				t.Fatal(err)

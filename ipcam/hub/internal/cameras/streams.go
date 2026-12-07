@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/cameras/onvif"
 )
 
 // The live gateway's profile names (live.Profile).
@@ -117,4 +119,33 @@ func reasonOf(err error) string {
 	default:
 		return "unreachable"
 	}
+}
+
+// EventSources are the ONVIF cameras whose probe found events, each with
+// its address and login for an events subscription (F1-04). A ref holds a
+// password: it must never be logged or sent; its %v and %#v keep it out.
+// A camera whose credentials cannot be opened is left out and logged by id.
+func (s *Service) EventSources(ctx context.Context) ([]onvif.CameraRef, error) {
+	var cams []camera
+	err := s.d.Catalog.WithTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		cams, err = listCameras(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []onvif.CameraRef
+	for _, listed := range cams {
+		if listed.Source != sourceONVIF || !listed.Caps.GetEvents() {
+			continue
+		}
+		c, cr, err := s.load(ctx, listed.ID)
+		if err != nil {
+			s.d.Log.LogAttrs(ctx, slog.LevelWarn, "camera events unavailable", slog.String("camera_id", listed.ID), slog.String("err", "credentials"))
+			continue
+		}
+		out = append(out, onvif.CameraRef{ID: c.ID, XAddr: xaddr(c.Host, c.OnvifPort), User: cr.User, Pass: cr.Pass})
+	}
+	return out, nil
 }

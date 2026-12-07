@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,7 +17,10 @@ var phase1Columns = map[string][]string{
 	"audit_log":        {"seq", "ts_ms", "device_id", "action", "target", "details", "prev_hash", "hash"},
 	"alerts":           {"id", "kind", "camera_id", "raised_ms", "cleared_ms", "acked_ms"},
 	"cameras": {"id", "name", "vendor", "model", "firmware", "host", "onvif_port", "source", "rtsp_path", "mode",
-		"recording_enabled", "audio_enabled", "min_power_loss", "time_offset_ms", "caps", "secret_id", "created_ms"},
+		"recording_enabled", "audio_enabled", "min_power_loss", "time_offset_ms", "caps", "secret_id", "created_ms", "pre_roll_s", "post_roll_s"},
+	"events": {"id", "camera_id", "source", "kind", "start_ms", "end_ms", "received_ms"},
+	"segments": {"id", "camera_id", "profile", "local_path", "start_ms", "end_ms", "bytes", "encrypted", "local_state", "verified_at_ms",
+		"codec", "sha256", "has_event", "motion_fallback", "in_ring", "part_index"},
 	"camera_streams": {"camera_id", "profile", "codec", "width", "height", "fps", "gop", "bitrate_kbps", "b_frames", "smart_codec", "onvif_token"},
 }
 
@@ -213,5 +217,53 @@ func TestNewestBackup(t *testing.T) {
 	}
 	if at, ok := NewestBackup(dir); !ok || at.Before(before) {
 		t.Fatalf("NewestBackup = %v, %v; want the new copy", at, ok)
+	}
+}
+
+// TestMigration8_FromV7: a v7 catalog's segments keep their rows and state;
+// 'evicted' is accepted, any other new state refused; events are indexed.
+func TestMigration8_FromV7(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.db")
+	all := migrations
+	migrations = all[:7]
+	db, err := Open(t.Context(), path)
+	migrations = all
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.sql.ExecContext(t.Context(),
+		"INSERT INTO segments VALUES ('s1', 'c1', 'main', 'rec/c1/main/a.mp4', 1, 2, 3, 0, 'complete', 5)"); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	db, err = Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var state string
+	var verified int64
+	var hasEvent int
+	if err := db.sql.QueryRowContext(t.Context(), "SELECT local_state, verified_at_ms, has_event FROM segments WHERE id = 's1'").
+		Scan(&state, &verified, &hasEvent); err != nil || state != "complete" || verified != 5 || hasEvent != 0 {
+		t.Fatalf("s1 after migration: %q %d %d, %v", state, verified, hasEvent, err)
+	}
+	exec := func(q string) error { _, err := db.sql.ExecContext(t.Context(), q); return err }
+	if err := exec("UPDATE segments SET local_state = 'evicted' WHERE id = 's1'"); err != nil {
+		t.Errorf("evicted: %v", err)
+	}
+	if err := exec("UPDATE segments SET local_state = 'bogus' WHERE id = 's1'"); err == nil {
+		t.Error("the state 'bogus' was stored")
+	}
+	if err := exec("INSERT INTO events VALUES ('e1', 'c1', 'camera', 'motion', 1, NULL, 1)"); err == nil {
+		t.Error("an event from source 'camera' was stored")
+	}
+	var plan string
+	if err := db.sql.QueryRowContext(t.Context(),
+		"EXPLAIN QUERY PLAN SELECT * FROM events WHERE camera_id = 'c1' AND start_ms > 0").Scan(new(int), new(int), new(int), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, "events_camera") {
+		t.Errorf("the events query plan %q does not use events_camera", plan)
 	}
 }

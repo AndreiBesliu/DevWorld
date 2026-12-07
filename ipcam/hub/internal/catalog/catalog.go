@@ -52,6 +52,9 @@ const (
 	StateWriting  = "writing"
 	StateComplete = "complete"
 	StateLost     = "lost" // its file is gone
+	// StateEvicted is a segment that retention or the cleanup deletes: its
+	// file goes next, then its row (F1-04).
+	StateEvicted = "evicted"
 )
 
 // Segment is a recorded segment. Path is relative to rec/, with "/".
@@ -61,6 +64,14 @@ type Segment struct {
 	Encrypted              bool
 	State                  string // writing|complete|lost
 	VerifiedAtMs           *int64 // when the background verification passed it
+	// HasEvent: the segment overlaps a motion event with its pre-roll and
+	// post-roll. MotionFallback: it was recorded while a motion camera's
+	// events were lost or missing (FLW-16).
+	HasEvent, MotionFallback bool
+	// InRing: it was recorded while its camera was in motion mode, so the
+	// motion ring may delete it (HUB-25); a segment recorded in continuous
+	// mode keeps the continuous retention after a switch to motion.
+	InRing bool
 }
 
 // Gap is a time without recording of one stream. EndMs is 0 while it is open.
@@ -243,6 +254,48 @@ var migrations = []string{
 		pinned_via  TEXT NOT NULL CHECK (pinned_via IN ('qr', 'ticket_file')),
 		added_at_ms INTEGER NOT NULL
 	);`,
+	// 8: recording (F1-04, §4.5, §4.6, §8.4). segments gains the index the
+	// hook writes (codec, SHA-256, part_index: packed varint deltas of each
+	// part's offset, duration and keyframe flag), the motion marks, and the
+	// state 'evicted' (deleted by retention or cleanup); a table's
+	// constraints cannot be altered, so it is rebuilt with its rows. events
+	// holds the cameras' motion events. Each camera has its pre-roll and
+	// post-roll (T22).
+	`CREATE TABLE segments_v8 (
+		id              TEXT PRIMARY KEY,
+		camera_id       TEXT NOT NULL,
+		profile         TEXT NOT NULL,
+		local_path      TEXT NOT NULL UNIQUE,
+		start_ms        INTEGER NOT NULL,
+		end_ms          INTEGER NOT NULL,
+		bytes           INTEGER NOT NULL,
+		encrypted       INTEGER NOT NULL,
+		local_state     TEXT NOT NULL CHECK (local_state IN ('writing', 'complete', 'lost', 'evicted')),
+		verified_at_ms  INTEGER,
+		codec           TEXT NOT NULL DEFAULT '',
+		sha256          BLOB,
+		has_event       INTEGER NOT NULL DEFAULT 0,
+		motion_fallback INTEGER NOT NULL DEFAULT 0,
+		in_ring         INTEGER NOT NULL DEFAULT 0,
+		part_index      BLOB
+	);
+	INSERT INTO segments_v8 (id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms)
+		SELECT id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms FROM segments;
+	DROP TABLE segments;
+	ALTER TABLE segments_v8 RENAME TO segments;
+	CREATE INDEX segments_stream ON segments (camera_id, profile, start_ms);
+	CREATE TABLE events (
+		id          TEXT PRIMARY KEY,
+		camera_id   TEXT NOT NULL,
+		source      TEXT NOT NULL CHECK (source IN ('onvif', 'manual')),
+		kind        TEXT NOT NULL,
+		start_ms    INTEGER NOT NULL,
+		end_ms      INTEGER,
+		received_ms INTEGER NOT NULL
+	);
+	CREATE INDEX events_camera ON events (camera_id, start_ms);
+	ALTER TABLE cameras ADD COLUMN pre_roll_s INTEGER NOT NULL DEFAULT 10;
+	ALTER TABLE cameras ADD COLUMN post_roll_s INTEGER NOT NULL DEFAULT 20;`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.
@@ -446,7 +499,7 @@ func (db *DB) completed(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 // segmentColumns are the columns that scanSegment reads, in its order.
-const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms"
+const segmentColumns = "id, camera_id, profile, local_path, start_ms, end_ms, bytes, encrypted, local_state, verified_at_ms, has_event, motion_fallback, in_ring"
 
 // rowScanner is a row of a query: *sql.Row or *sql.Rows.
 type rowScanner interface{ Scan(dest ...any) error }
@@ -454,7 +507,7 @@ type rowScanner interface{ Scan(dest ...any) error }
 func scanSegment(row rowScanner) (Segment, error) {
 	var s Segment
 	var verified sql.NullInt64
-	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified); err != nil {
+	if err := row.Scan(&s.ID, &s.Cam, &s.Profile, &s.Path, &s.StartMs, &s.EndMs, &s.Bytes, &s.Encrypted, &s.State, &verified, &s.HasEvent, &s.MotionFallback, &s.InRing); err != nil {
 		return Segment{}, err
 	}
 	if verified.Valid {
@@ -724,13 +777,15 @@ func Diff(segs []Segment, files []FileFact) ReconcileDiff {
 		switch {
 		case !ok:
 			d.Added = append(d.Added, f.Path)
+		case s.State == StateEvicted:
+			// Its file is being deleted: it stays evicted.
 		case s.State != StateComplete || s.Bytes != f.Bytes || s.Encrypted != f.Encrypted ||
 			(f.EndMs != 0 && (s.StartMs != f.StartMs || s.EndMs != f.EndMs)):
 			d.Updated = append(d.Updated, f.Path)
 		}
 	}
 	for _, s := range segs {
-		if !seen[s.Path] && s.State != StateLost {
+		if !seen[s.Path] && s.State != StateLost && s.State != StateEvicted {
 			d.Lost = append(d.Lost, s.Path)
 		}
 	}

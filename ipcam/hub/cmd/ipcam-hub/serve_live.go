@@ -29,7 +29,7 @@ func inDocker() bool { return os.Getenv("IPCAM_DOCKER") == "1" }
 // startLive starts F1-03's parts (§4.4, §8.1, §8.3): the hub identity,
 // pairing, the live gateway fed by the cameras' streams, the session
 // manager and the LAN API.
-func (h *hubd) startLive(ctx context.Context, o startOptions, sealer crypto.Sealer, deps rpc.Deps) (step string, err error) {
+func (h *hubd) startLive(ctx context.Context, o startOptions, sealer crypto.Sealer, deps *rpc.Deps) (step string, err error) {
 	if h.id, err = crypto.LoadOrCreateIdentity(ctx, sealer, h.layout.Keys, rand.Reader); err != nil {
 		return "identity", err
 	}
@@ -54,9 +54,15 @@ func (h *hubd) startLive(ctx context.Context, o startOptions, sealer crypto.Seal
 
 	lh := newLiveHealth(h.comps)
 	h.live = live.New(live.Options{Log: h.log, Health: lh.set})
+	if step, err := h.startRecording(ctx, o.record); err != nil {
+		return step, err
+	}
+	if h.recording != nil && h.recording.mgr != nil {
+		deps.Recording = h.recording.mgr
+	}
 	h.sess, err = session.New(session.Options{
 		Live: h.live, Identity: h.id, HubID: h.hubID, Protocol: deps.Protocol, Trust: h.pair.Trusted,
-		Handler: rpc.New(deps), Authorize: rpc.Authorize, ICEPort: o.icePort, MDNS: o.mdns,
+		Handler: rpc.New(*deps), Authorize: rpc.Authorize, ICEPort: o.icePort, MDNS: o.mdns,
 		Tier: health.DetectTier(health.SystemRoots, runtime.GOOS, inDocker()), OnClose: h.cams.StopAll, Log: h.log,
 	})
 	if err != nil {
@@ -115,6 +121,9 @@ func (h *hubd) applyStreams(ctx context.Context) {
 		}
 		if err := h.live.Apply(ctx, specs); err != nil {
 			h.log.Warn("live streams not applied", slog.Any("error", err))
+		}
+		if h.recording != nil && h.recording.mgr != nil {
+			h.recording.mgr.Changed()
 		}
 	}
 }

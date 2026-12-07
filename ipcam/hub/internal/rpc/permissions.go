@@ -43,6 +43,13 @@ var permissions = map[string]commonv1.Permission{
 	"/ipcam.hub.v1.CameraService/GetSnapshot":         commonv1.Permission_PERMISSION_LIVE_VIEW,
 	"/ipcam.hub.v1.CameraService/GetSecurityWarnings": commonv1.Permission_PERMISSION_CAMERA_ADMIN,
 
+	"/ipcam.hub.v1.RecordingService/GetRecordingConfig":       commonv1.Permission_PERMISSION_LIVE_VIEW,
+	"/ipcam.hub.v1.RecordingService/SetRecordingMode":         commonv1.Permission_PERMISSION_RECORDING_CONTROL,
+	"/ipcam.hub.v1.RecordingService/GetStorageStatus":         commonv1.Permission_PERMISSION_LIVE_VIEW,
+	"/ipcam.hub.v1.RecordingService/SetLocalRetention":        commonv1.Permission_PERMISSION_STORAGE_ADMIN,
+	"/ipcam.hub.v1.RecordingService/AcknowledgeSdCardWarning": commonv1.Permission_PERMISSION_RECORDING_CONTROL,
+	"/ipcam.hub.v1.RecordingService/ConfirmRetention":         commonv1.Permission_PERMISSION_RECORDING_CONTROL,
+
 	"/ipcam.hub.v1.LiveService/SetView":         commonv1.Permission_PERMISSION_LIVE_VIEW,
 	"/ipcam.hub.v1.LiveService/Negotiate":       commonv1.Permission_PERMISSION_LIVE_VIEW,
 	"/ipcam.hub.v1.LiveService/WatchLiveEvents": commonv1.Permission_PERMISSION_LIVE_VIEW,
