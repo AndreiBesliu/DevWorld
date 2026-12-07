@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -101,7 +102,7 @@ func newRTCHub(t *testing.T, o rtcOptions) *rtcHub {
 	}
 	m, err := session.New(session.Options{Live: g, Identity: id, HubID: testHubID, Protocol: testProtocol, Trust: p.Trusted,
 		Handler: New(deps), Authorize: Authorize, Tier: health.TierH2, OnClose: o.onClose,
-		ConnectTimeout: o.connectTimeout})
+		ConnectTimeout: o.connectTimeout, Audit: func(ctx context.Context, e audit.Event) error { return audit.Append(ctx, db, e) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +140,14 @@ type rtcClient struct {
 	notify chan struct{}
 	nextID uint64
 	aus    chan struct{} // a video packet arrived
+	// bulks are the bytes of the hub's bulk channels, by label.
+	bulks map[string]*bulkRecv
+}
+
+// bulkRecv is a bulk channel the hub opened, and its bytes.
+type bulkRecv struct {
+	dc   *webrtc.DataChannel
+	data []byte
 }
 
 func dialHub(t *testing.T, h *rtcHub, slots int) *rtcClient {
@@ -158,7 +167,7 @@ func dialHub(t *testing.T, h *rtcHub, slots int) *rtcClient {
 	}
 	t.Cleanup(func() { _ = pc.Close() })
 	c := &rtcClient{pc: pc, open: make(chan struct{}), frames: map[uint64][]*rtcv1.Frame{}, notify: make(chan struct{}, 1),
-		aus: make(chan struct{}, 1)}
+		aus: make(chan struct{}, 1), bulks: map[string]*bulkRecv{}}
 	for range slots {
 		if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
 			t.Fatal(err)
@@ -176,6 +185,20 @@ func dialHub(t *testing.T, h *rtcHub, slots int) *rtcClient {
 				}
 			}
 		}()
+	})
+	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
+		if !strings.HasPrefix(dc.Label(), "bulk/") {
+			return
+		}
+		b := &bulkRecv{dc: dc}
+		c.mu.Lock()
+		c.bulks[dc.Label()] = b
+		c.mu.Unlock()
+		dc.OnMessage(func(m webrtc.DataChannelMessage) {
+			c.mu.Lock()
+			b.data = append(b.data, m.Data...)
+			c.mu.Unlock()
+		})
 	})
 	if c.dc, err = pc.CreateDataChannel("rpc", nil); err != nil {
 		t.Fatal(err)
@@ -228,6 +251,30 @@ func (c *rtcClient) send(t *testing.T, f *rtcv1.Frame) {
 	if err := c.dc.Send(b); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// bulk waits for n bytes on call id's bulk channel, closes it as a client
+// does once it has them all, and returns them.
+func (c *rtcClient) bulk(t *testing.T, id uint64, n int) []byte {
+	t.Helper()
+	label := "bulk/" + strconv.FormatUint(id, 10)
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		b := c.bulks[label]
+		var got []byte
+		if b != nil && len(b.data) >= n {
+			got = append([]byte(nil), b.data...)
+		}
+		c.mu.Unlock()
+		if got != nil {
+			_ = b.dc.Close()
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("%s: fewer than %d bytes", label, n)
+	return nil
 }
 
 // start opens a call with one request message and returns its id.

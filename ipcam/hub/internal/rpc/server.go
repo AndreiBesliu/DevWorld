@@ -1,6 +1,6 @@
 // Package rpc serves the hub's Connect services, ipcam.hub.v1's HubService,
 // AuditService, F1-02's CameraService, DiscoveryService and PtzService, and
-// F1-03's SessionService and LiveService, and F1-04's RecordingService, served on a session's data
+// F1-03's SessionService and LiveService, and F1-04's RecordingService, and F1-05's CatalogService, PlaybackService and ExportService, served on a session's data
 // channel (§7.2). Every request is validated with protovalidate
 // before its handler runs (CTR-08), and every error carries a Connect code
 // and an ErrorInfo with a reason and a correlation id (CTR-13). A body that
@@ -23,6 +23,7 @@ import (
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/catalog"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/config"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/playback"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/recording"
 )
 
@@ -40,8 +41,15 @@ type Deps struct {
 	Scan    ScanFunc
 	// Recording serves RecordingService; nil leaves it out.
 	Recording *recording.Manager
+	// Playback serves PlaybackService, and the open spans of
+	// CatalogService's timeline; nil leaves PlaybackService out.
+	Playback *playback.Player
+	// Export serves ExportService; nil leaves it out.
+	Export *playback.Exporter
+	// ThumbsDir is where the thumbnails' JPEGs are (<data>/thumbs).
+	ThumbsDir string
 	Now       func() time.Time
-	Log     *slog.Logger // nil discards
+	Log       *slog.Logger // nil discards
 }
 
 // New returns the handler that serves both services under their Connect
@@ -69,6 +77,13 @@ func New(deps Deps) http.Handler {
 	}
 	if deps.Recording != nil {
 		mux.Handle(hubv1connect.NewRecordingServiceHandler(&recordingService{m: deps.Recording, now: deps.Now, ids: newIdempotency()}, opts...))
+	}
+	mux.Handle(hubv1connect.NewCatalogServiceHandler(catalogService{db: deps.Catalog, player: deps.Playback, thumbsDir: deps.ThumbsDir}, opts...))
+	if deps.Playback != nil {
+		mux.Handle(hubv1connect.NewPlaybackServiceHandler(playbackService{p: deps.Playback, db: deps.Catalog, now: deps.Now}, opts...))
+	}
+	if deps.Export != nil {
+		mux.Handle(hubv1connect.NewExportServiceHandler(&exportService{x: deps.Export, db: deps.Catalog, now: deps.Now, ids: newIdempotency()}, opts...))
 	}
 	if deps.Scan != nil {
 		mux.Handle(hubv1connect.NewDiscoveryServiceHandler(discoveryService{scan: deps.Scan}, opts...))

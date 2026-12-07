@@ -166,6 +166,62 @@ func (x *HelloResponse) GetSignature() []byte {
 	return nil
 }
 
+// SessionRefused is the audit details of "session.refused" (P5): why a
+// session's Hello, or a call before it, was refused, with no key or
+// signature; suppressed counts the refusals of the same address left out
+// in the minute before this row.
+type SessionRefused struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Reason        string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	Suppressed    int64                  `protobuf:"varint,2,opt,name=suppressed,proto3" json:"suppressed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionRefused) Reset() {
+	*x = SessionRefused{}
+	mi := &file_ipcam_hub_v1_session_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionRefused) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionRefused) ProtoMessage() {}
+
+func (x *SessionRefused) ProtoReflect() protoreflect.Message {
+	mi := &file_ipcam_hub_v1_session_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionRefused.ProtoReflect.Descriptor instead.
+func (*SessionRefused) Descriptor() ([]byte, []int) {
+	return file_ipcam_hub_v1_session_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SessionRefused) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SessionRefused) GetSuppressed() int64 {
+	if x != nil {
+		return x.Suppressed
+	}
+	return 0
+}
+
 var File_ipcam_hub_v1_session_proto protoreflect.FileDescriptor
 
 const file_ipcam_hub_v1_session_proto_rawDesc = "" +
@@ -181,7 +237,12 @@ const file_ipcam_hub_v1_session_proto_rawDesc = "" +
 	"\x06hub_id\x18\x01 \x01(\tR\x05hubId\x129\n" +
 	"\bprotocol\x18\x02 \x01(\v2\x1d.ipcam.common.v1.ProtocolInfoR\bprotocol\x12,\n" +
 	"\x05grant\x18\x03 \x01(\v2\x16.ipcam.common.v1.GrantR\x05grant\x12\x1c\n" +
-	"\tsignature\x18\x04 \x01(\fR\tsignature2R\n" +
+	"\tsignature\x18\x04 \x01(\fR\tsignature\"H\n" +
+	"\x0eSessionRefused\x12\x16\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x1e\n" +
+	"\n" +
+	"suppressed\x18\x02 \x01(\x03R\n" +
+	"suppressed2R\n" +
 	"\x0eSessionService\x12@\n" +
 	"\x05Hello\x12\x1a.ipcam.hub.v1.HelloRequest\x1a\x1b.ipcam.hub.v1.HelloResponseB\xbd\x01\n" +
 	"\x10com.ipcam.hub.v1B\fSessionProtoP\x01ZIgithub.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1;hubv1\xa2\x02\x03IHX\xaa\x02\fIpcam.Hub.V1\xca\x02\fIpcam\\Hub\\V1\xe2\x02\x18Ipcam\\Hub\\V1\\GPBMetadata\xea\x02\x0eIpcam::Hub::V1b\x06proto3"
@@ -198,17 +259,18 @@ func file_ipcam_hub_v1_session_proto_rawDescGZIP() []byte {
 	return file_ipcam_hub_v1_session_proto_rawDescData
 }
 
-var file_ipcam_hub_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_ipcam_hub_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_ipcam_hub_v1_session_proto_goTypes = []any{
 	(*HelloRequest)(nil),    // 0: ipcam.hub.v1.HelloRequest
 	(*HelloResponse)(nil),   // 1: ipcam.hub.v1.HelloResponse
-	(*v1.ProtocolInfo)(nil), // 2: ipcam.common.v1.ProtocolInfo
-	(*v1.Grant)(nil),        // 3: ipcam.common.v1.Grant
+	(*SessionRefused)(nil),  // 2: ipcam.hub.v1.SessionRefused
+	(*v1.ProtocolInfo)(nil), // 3: ipcam.common.v1.ProtocolInfo
+	(*v1.Grant)(nil),        // 4: ipcam.common.v1.Grant
 }
 var file_ipcam_hub_v1_session_proto_depIdxs = []int32{
-	2, // 0: ipcam.hub.v1.HelloRequest.protocol:type_name -> ipcam.common.v1.ProtocolInfo
-	2, // 1: ipcam.hub.v1.HelloResponse.protocol:type_name -> ipcam.common.v1.ProtocolInfo
-	3, // 2: ipcam.hub.v1.HelloResponse.grant:type_name -> ipcam.common.v1.Grant
+	3, // 0: ipcam.hub.v1.HelloRequest.protocol:type_name -> ipcam.common.v1.ProtocolInfo
+	3, // 1: ipcam.hub.v1.HelloResponse.protocol:type_name -> ipcam.common.v1.ProtocolInfo
+	4, // 2: ipcam.hub.v1.HelloResponse.grant:type_name -> ipcam.common.v1.Grant
 	0, // 3: ipcam.hub.v1.SessionService.Hello:input_type -> ipcam.hub.v1.HelloRequest
 	1, // 4: ipcam.hub.v1.SessionService.Hello:output_type -> ipcam.hub.v1.HelloResponse
 	4, // [4:5] is the sub-list for method output_type
@@ -229,7 +291,7 @@ func file_ipcam_hub_v1_session_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipcam_hub_v1_session_proto_rawDesc), len(file_ipcam_hub_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

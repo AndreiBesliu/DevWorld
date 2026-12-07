@@ -150,6 +150,17 @@ func (m *Manager) checkSpace(ctx context.Context) {
 		m.d.Log.Warn("disk segments", slog.String("error", err.Error()))
 		return
 	}
+	// The exports go first, before any recording.
+	if m.d.FreeExports != nil {
+		m.diskMu.Lock()
+		active := m.disk.active
+		m.diskMu.Unlock()
+		if rules.Cleanup(segs, st.WhenFull, free, total, active).Active && m.d.FreeExports(ctx) > 0 {
+			if f, t, err := m.d.DiskSpace(m.d.RecDir); err == nil {
+				free, total = f, t
+			}
+		}
+	}
 	m.diskMu.Lock()
 	m.disk.total, m.disk.free = total, free
 	m.disk.samples = append(slices.DeleteFunc(m.disk.samples, func(s freeSample) bool { return now.Sub(s.at) > rateWindow }), freeSample{now, free})

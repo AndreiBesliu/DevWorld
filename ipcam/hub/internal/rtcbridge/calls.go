@@ -45,6 +45,7 @@ type call struct {
 	override   *commonv1.Status // the close status set by the bridge
 	queue      chan []byte      // a stream's whole request messages
 	reqW       *io.PipeWriter   // a stream's request body
+	bulk       *bulk            // the call's bulk channel, once opened
 }
 
 func newCall(b *Bridge, id uint64, proc string, kind Kind, meta map[string]string, timeout time.Duration) *call {
@@ -241,16 +242,19 @@ func (c *call) run(body io.Reader, length int64) {
 			st = c.override
 		}
 		c.mu.Unlock()
+		sent := c.finishBulk(st.GetCode() == 0)
 		c.cancel()
 		c.b.remove(c.id)
-		_ = c.b.send(closeFrame(c.id, st))
+		f := closeFrame(c.id, st)
+		f.GetClose().BulkBytes = sent
+		_ = c.b.send(f)
 	}()
 }
 
 // serve runs the handler and sends its messages; it returns the call's
 // status.
 func (c *call) serve(body io.Reader, length int64) *commonv1.Status {
-	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, "http://rtc"+c.proc, body)
+	req, err := http.NewRequestWithContext(WithBulk(c.ctx, c.openBulk), http.MethodPost, "http://rtc"+c.proc, body)
 	if err != nil {
 		return codeStatus(connect.CodeInvalidArgument)
 	}

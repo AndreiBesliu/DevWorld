@@ -176,6 +176,7 @@ type hubd struct {
 	lanDone   *sync.WaitGroup
 	streams   chan struct{} // a change of the cameras' streams
 	recording *recordingParts
+	playback  *playbackParts
 	ln        net.Listener
 	srv       *http.Server
 	cancel    context.CancelFunc // the backup loop's
@@ -240,6 +241,7 @@ func (h *hubd) start(ctx context.Context, o startOptions) (step string, err erro
 		},
 		Log: h.log,
 	}
+	h.startPlayback(&deps)
 	if step, err := h.startLive(ctx, o, sealer, &deps); err != nil {
 		return step, err
 	}
@@ -353,6 +355,7 @@ func (h *hubd) stop() {
 		h.sess.Shutdown()
 	}
 	h.recording.stop()
+	h.playback.stop()
 	if h.live != nil {
 		h.live.Close()
 	}

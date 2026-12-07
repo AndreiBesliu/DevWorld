@@ -10,3 +10,7 @@
 # checkout: MTX-0's tests compare the SHA-256 of its generated hls.min.js
 # with SOURCE.md, which core.autocrlf on the windows job would change.
 hub/third_party/mediamtx/** -text
+
+# Golden files stay byte-identical: the playlist golden test compares
+# bytes, and core.autocrlf on the windows job would add CRs.
+hub/internal/playback/testdata/** -text

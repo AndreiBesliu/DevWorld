@@ -14,6 +14,7 @@ import (
 	"time"
 
 	hubv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/hub/v1"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/lanapi"
@@ -63,7 +64,8 @@ func (h *hubd) startLive(ctx context.Context, o startOptions, sealer crypto.Seal
 	h.sess, err = session.New(session.Options{
 		Live: h.live, Identity: h.id, HubID: h.hubID, Protocol: deps.Protocol, Trust: h.pair.Trusted,
 		Handler: rpc.New(*deps), Authorize: rpc.Authorize, ICEPort: o.icePort, MDNS: o.mdns,
-		Tier: health.DetectTier(health.SystemRoots, runtime.GOOS, inDocker()), OnClose: h.cams.StopAll, Log: h.log,
+		Tier: health.DetectTier(health.SystemRoots, runtime.GOOS, inDocker()), OnClose: h.sessionClosed, Log: h.log,
+		Audit: func(ctx context.Context, e audit.Event) error { return audit.Append(ctx, h.cat, e) },
 	})
 	if err != nil {
 		return "session", err

@@ -1,14 +1,18 @@
 package rpc
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
@@ -160,5 +164,77 @@ func TestHello_Deadline(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if _, err := h.m.Session(polite.sid); err != nil {
 		t.Fatalf("the session that said Hello was closed: %v", err)
+	}
+}
+
+// TestSession_RefusedHelloAudited: a bad signature, an untrusted key, a
+// fingerprint mismatch and a call before Hello each write session.refused
+// with its reason and no key or signature.
+func TestSession_RefusedHelloAudited(t *testing.T) {
+	h := newRTCHub(t, rtcOptions{})
+	stranger, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secrets [][]byte
+	for _, refuse := range []func(c *rtcClient){
+		func(c *rtcClient) { // a bad signature
+			fc, fh := c.fingerprints(t)
+			req := c.helloRequest(t, h.ownerKey, fc, fh)
+			req.Signature[10] ^= 1
+			secrets = append(secrets, req.GetSignature(), req.GetDevicePublicKey())
+			c.call(t, helloProcedure, req, nil)
+		},
+		func(c *rtcClient) { // an untrusted key
+			fc, fh := c.fingerprints(t)
+			req := c.helloRequest(t, stranger, fc, fh)
+			secrets = append(secrets, req.GetSignature(), req.GetDevicePublicKey())
+			c.call(t, helloProcedure, req, nil)
+		},
+		func(c *rtcClient) { // another DTLS channel's fingerprint
+			fc, fh := c.fingerprints(t)
+			fh = append([]byte(nil), fh...)
+			fh[0] ^= 1
+			req := c.helloRequest(t, h.ownerKey, fc, fh)
+			secrets = append(secrets, req.GetSignature())
+			c.call(t, helloProcedure, req, nil)
+		},
+		func(c *rtcClient) { // a call before Hello
+			c.call(t, "/ipcam.hub.v1.HubService/GetHubInfo", &hubv1.GetHubInfoRequest{}, nil)
+		},
+	} {
+		c := dialHub(t, h, 1)
+		refuse(c)
+		waitClosed(t, h, c.sid)
+	}
+	var reasons []string
+	if err := h.db.WithTx(t.Context(), func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(t.Context(), "SELECT details FROM audit_log WHERE action = 'session.refused' ORDER BY seq")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var details []byte
+			if err := rows.Scan(&details); err != nil {
+				return err
+			}
+			for _, s := range secrets {
+				if bytes.Contains(details, s) {
+					t.Error("a refused row holds a key or a signature")
+				}
+			}
+			r := &hubv1.SessionRefused{}
+			if err := proto.Unmarshal(details, r); err != nil {
+				return err
+			}
+			reasons = append(reasons, r.GetReason())
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(reasons) != "[bad_signature not_trusted bad_signature call_before_hello]" {
+		t.Fatalf("reasons %v", reasons)
 	}
 }

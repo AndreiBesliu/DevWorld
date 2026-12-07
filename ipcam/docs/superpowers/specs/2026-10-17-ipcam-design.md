@@ -656,7 +656,7 @@ Raspberry Pi Pico e un microcontroler fără Linux, deci nu intră în discuție
 | HUB-17 | Înregistrarea pe card SD e permisă (O16, T40): până la confirmarea explicită a avertismentului despre uzură, care recomandă un SSD, hub-ul nu scrie niciun segment pe card; confirmarea intră în audit; cât timp `rec/` e pe card, `health` urmărește erorile I/O, remontarea doar-citire și latența fsync și ridică alertele din §13.1 și §13.3 | Unit pe detecția dispozitivului de bloc (`mmcblk*`, numărul major 179, din `/proc/self/mountinfo`); E2E pe un volum marcat „card SD” prin configurația de test: 0 fișiere în `rec/` până la confirmare, apoi înregistrare și rând în audit; erori injectate cu `dm-flakey` → DEGRADAT, apoi EȘUAT și alerta „card SD” în ≤ 60 s; volum remontat doar-citire → EȘUAT; pe Pi-ul proprietarului, dacă înregistrează pe card, proba de 72 h din MI2 raportează și starea cardului |
 | HUB-18 | Serviciul Windows rulează în contul virtual, cu ACL-urile din §4.9 | Runner Windows: `sc qc` + verificarea ACL |
 | HUB-19 | Imaginea Docker e multi-arch și ne-root; fără rețeaua gazdei apare avertisment; lansatorul respectă precedența din §4.7 și nu coboară versiunea; TPM-ul e accesibil cu `--group-add` | CI: build amd64/arm64/arm/v7, cu testele unit arm/v7 sub QEMU user-mode (T39); intrarea linux/arm/v6, rulată sub QEMU, afișează explicația, nu pornește hub-ul și nu intră în buclă de repornire; rulare fără host network → alertă; imagine nouă + slot vechi → rulează imaginea; imagine veche + slot nou verificat → rulează slotul; container cu `/dev/tpmrm0` simulat (`root:tss 0660`) → sigilare `tpm` |
-| HUB-20 | Timeline 24 h ≤ 50 ms dintr-un catalog de un an × 16 camere; `catalog.db` ≤ 2 GB | Benchmark pe un catalog sintetic de un an, cu schema din §4.6 (`part_index`) |
+| HUB-20 | Timeline 24 h ≤ 50 ms dintr-un catalog de un an × 16 camere; `catalog.db` ≤ 4 GB (amendat 2026-12-07, F1-05: `part_index` singur are ≈ 1,8 KB pe segment) | Benchmark pe un catalog sintetic de un an, cu schema din §4.6 (`part_index`) |
 | HUB-21 | O modificare în jurnalul de audit e detectată | Unit: un rând schimbat → verificarea lanțului pică |
 | HUB-22 | O configurație invalidă nu se aplică nici măcar parțial | Unit pe `config.Apply` cu erori injectate |
 | HUB-23 | Migrarea prin exportul manual (§13.5) păstrează `hub_id`, catalogul, tokenurile și cheile; hub-ul vechi e respins când se reconectează | E2E între două containere |
@@ -1132,7 +1132,8 @@ enum ErrorReason {  // intervale per domeniu: 100 sesiune, 1000 camere, 2000 sto
   ERROR_REASON_UNSPECIFIED = 0; PROTOCOL_TOO_OLD = 100; DEVICE_NOT_TRUSTED = 101; PERMISSION_NOT_GRANTED = 102;
   CAMERA_UNREACHABLE = 1000; CAMERA_AUTH_FAILED = 1001; CAMERA_TIME_SKEW = 1002; CAMERA_ONVIF_DISABLED = 1003;
   CAMERA_SESSION_LIMIT = 1004; PTZ_NOT_SUPPORTED = 1100; DISK_NEARLY_FULL = 2000; STORAGE_AUTH_EXPIRED = 2100;
-  STORAGE_QUOTA_FULL = 2101; STORAGE_RATE_LIMITED = 2102; ENCRYPTION_KEY_MISSING = 3000; HUB_OFFLINE = 4000;
+  STORAGE_QUOTA_FULL = 2101; STORAGE_RATE_LIMITED = 2102; PLAYBACK_NOT_FOUND = 2200; NOTHING_RECORDED = 2201;
+  EXPORT_TOO_LARGE = 2202; DISK_FULL = 2203; ENCRYPTION_KEY_MISSING = 3000; HUB_OFFLINE = 4000;
   PAIRING_EXPIRED = 4100; PAIRING_RATE_LIMITED = 4101; CONFIG_CONFLICT = 4200; ENTITLEMENT_LIMIT = 5000;
 }
 ```

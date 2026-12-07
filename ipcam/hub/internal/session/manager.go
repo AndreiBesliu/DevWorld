@@ -27,6 +27,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	commonv1 "github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go/ipcam/common/v1"
+	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/audit"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/crypto"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/health"
 	"github.com/AndreiBesliu/DevWorld/ipcam/hub/internal/live"
@@ -82,8 +83,10 @@ type Options struct {
 	// ConnectTimeout overrides connectTimeout (tests); Trust nil skips its
 	// Hello check (tests without Hello).
 	ConnectTimeout time.Duration
-	Now            func() time.Time
-	Log            *slog.Logger
+	// Audit, when set, writes the session.refused rows (audit.Append).
+	Audit func(ctx context.Context, e audit.Event) error
+	Now   func() time.Time
+	Log   *slog.Logger
 
 	// replaceTrack replaces RTPSender.ReplaceTrack (tests).
 	replaceTrack func(*webrtc.RTPSender, webrtc.TrackLocal) error
@@ -92,6 +95,7 @@ type Options struct {
 // Manager answers offers and keeps the open sessions.
 type Manager struct {
 	o   Options
+	ref refusals
 	api *webrtc.API
 	udp net.PacketConn
 	mux ice.UDPMux
@@ -292,6 +296,7 @@ func (m *Manager) Shutdown() {
 		s.Close()
 	}
 	m.onClose.Wait()
+	m.flushRefused()
 	_ = m.mux.Close()
 	_ = m.udp.Close()
 }

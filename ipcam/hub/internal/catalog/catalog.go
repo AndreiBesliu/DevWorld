@@ -30,18 +30,21 @@ import (
 // GapReason is why a stream has no recording for a while (§4.5).
 type GapReason string
 
-// The gap reasons. The gaps table's CHECK (migration 2) lists the same.
+// The gap reasons. The gaps table's CHECK (migration 9) lists the same.
 const (
 	GapRestart       GapReason = "restart"        // a crash or a cut: the lost tail until recording resumed
 	GapHubStopped    GapReason = "hub_stopped"    // the hub was stopped
 	GapDiskFull      GapReason = "disk_full"      // §13.8
 	GapCard          GapReason = "card"           // the SD card failed (T40)
 	GapCameraOffline GapReason = "camera_offline" // the camera sent nothing
+	// GapDeleted is recorded time whose segments retention or the cleanup
+	// deleted (X1, migration 9).
+	GapDeleted GapReason = "deleted"
 )
 
 func (r GapReason) valid() bool {
 	switch r {
-	case GapRestart, GapHubStopped, GapDiskFull, GapCard, GapCameraOffline:
+	case GapRestart, GapHubStopped, GapDiskFull, GapCard, GapCameraOffline, GapDeleted:
 		return true
 	}
 	return false
@@ -296,6 +299,47 @@ var migrations = []string{
 	CREATE INDEX events_camera ON events (camera_id, start_ms);
 	ALTER TABLE cameras ADD COLUMN pre_roll_s INTEGER NOT NULL DEFAULT 10;
 	ALTER TABLE cameras ADD COLUMN post_roll_s INTEGER NOT NULL DEFAULT 20;`,
+	// 9 (F1-05): the gap reason 'deleted' (recorded, then evicted, X1), so
+	// gaps is rebuilt with its rows; the thumbnails (T18) and the exports
+	// (§8.5 step 6); the index for the timeline's lower bound (HUB-20).
+	`CREATE TABLE gaps_v9 (
+		id        INTEGER PRIMARY KEY,
+		camera_id TEXT NOT NULL,
+		profile   TEXT NOT NULL,
+		start_ms  INTEGER NOT NULL,
+		end_ms    INTEGER NOT NULL,
+		reason    TEXT NOT NULL CHECK (reason IN ('restart', 'hub_stopped', 'disk_full', 'card', 'camera_offline', 'deleted'))
+	);
+	INSERT INTO gaps_v9 (id, camera_id, profile, start_ms, end_ms, reason)
+		SELECT id, camera_id, profile, start_ms, end_ms, reason FROM gaps;
+	DROP TABLE gaps;
+	ALTER TABLE gaps_v9 RENAME TO gaps;
+	CREATE INDEX gaps_stream ON gaps (camera_id, profile, start_ms);
+	CREATE INDEX gaps_stream_end ON gaps (camera_id, profile, end_ms);
+	CREATE INDEX segments_stream_end ON segments (camera_id, profile, end_ms);
+	CREATE INDEX events_camera_end ON events (camera_id, end_ms);
+	CREATE TABLE thumbnails (
+		id        TEXT PRIMARY KEY,
+		camera_id TEXT NOT NULL,
+		at_ms     INTEGER NOT NULL,
+		path      TEXT NOT NULL UNIQUE,
+		bytes     INTEGER NOT NULL
+	);
+	CREATE INDEX thumbnails_camera ON thumbnails (camera_id, at_ms);
+	CREATE TABLE exports (
+		id          TEXT PRIMARY KEY,
+		camera_id   TEXT NOT NULL,
+		from_ms     INTEGER NOT NULL,
+		to_ms       INTEGER NOT NULL,
+		path        TEXT NOT NULL,
+		bytes       INTEGER NOT NULL DEFAULT 0,
+		sha256      BLOB,
+		state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+		created_ms  INTEGER NOT NULL,
+		finished_ms INTEGER,
+		device_id   TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX exports_finished ON exports (state, finished_ms);`,
 }
 
 // Open opens the catalog at path, creating it if needed, and migrates it.

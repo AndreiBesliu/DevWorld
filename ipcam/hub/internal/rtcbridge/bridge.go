@@ -108,6 +108,12 @@ type Options struct {
 	// OnFatal is called, once and on its own goroutine, when the peer
 	// breaks the protocol or Authorize ends the session.
 	OnFatal func(error)
+	// OpenBulk opens the hub's data channel label for a call's bytes
+	// ("bulk/<call_id>", §7.6); nil serves no bulk channel.
+	OpenBulk func(label string) (BulkChannel, error)
+	// BulkWait is how long a call waits for a free bulk channel; 10 s
+	// when 0.
+	BulkWait time.Duration
 	// FragmentSize overrides the payload size of a message frame (tests).
 	FragmentSize int
 	Log          *slog.Logger
@@ -133,6 +139,9 @@ type Bridge struct {
 	// buffered is the request bytes the calls hold while they reassemble.
 	buffered atomic.Int64
 
+	// bulkSlots holds a token per open bulk channel, at most MaxBulk.
+	bulkSlots chan struct{}
+
 	fatalOnce sync.Once
 	wg        sync.WaitGroup
 }
@@ -148,9 +157,12 @@ func New(o Options) *Bridge {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
+	if o.BulkWait <= 0 {
+		o.BulkWait = bulkWait
+	}
 	ctx, cancel := context.WithCancel(o.Context)
 	b := &Bridge{o: o, ctx: ctx, cancel: cancel, calls: map[uint64]*call{}, low: make(chan struct{}, 1),
-		refusals: make(chan *rtcv1.Frame, maxRefusals)}
+		refusals: make(chan *rtcv1.Frame, maxRefusals), bulkSlots: make(chan struct{}, MaxBulk)}
 	o.Channel.OnBufferedAmountLow(func() {
 		select {
 		case b.low <- struct{}{}:

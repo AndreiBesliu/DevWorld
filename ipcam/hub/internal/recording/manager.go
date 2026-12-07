@@ -86,7 +86,16 @@ type Deps struct {
 	// clock; time.Since of New's time by default. A test fakes a clock jump
 	// with it.
 	Monotonic func() time.Duration
-	// NewID makes event and alert ids; UUIDv7 by default.
+	// Snapshot takes a camera's JPEG snapshot (cameras.Service.Snapshot),
+	// and ThumbsDir is <data>/thumbs: with both, the manager takes a
+	// thumbnail at each segment and motion start (T18).
+	Snapshot  func(ctx context.Context, cam string) ([]byte, error)
+	ThumbsDir string
+	// FreeExports is the emergency cleanup's first step: it deletes the
+	// finished exports and returns the bytes freed (§9.8 step 6); nil
+	// skips it.
+	FreeExports func(ctx context.Context) int64
+	// NewID makes event, alert and thumbnail ids; UUIDv7 by default.
 	NewID func() string
 	Now   func() time.Time
 	Log   *slog.Logger
@@ -134,6 +143,10 @@ type Manager struct {
 	// tidied: a new one starts only after, so the tidying cannot end its
 	// motion or clear its alert.
 	stopping map[string]bool
+
+	thMu      sync.Mutex
+	lastThumb map[string]time.Duration // on Monotonic's clock
+	thWG      sync.WaitGroup
 }
 
 // offlineState is a recorded stream's outage.
@@ -183,7 +196,7 @@ func New(d Deps) *Manager {
 		d.Monotonic = func() time.Duration { return time.Since(start) }
 	}
 	return &Manager{d: d, kick: make(chan struct{}, 1), retKick: make(chan struct{}, 1), wall0: d.Now().Round(0).Add(-d.Monotonic()), offline: map[string]*offlineState{}, cams: map[string]catalog.CameraRecording{},
-		events: map[string]*camEvents{}, stopping: map[string]bool{}, refs: map[string]onvif.CameraRef{}, disk: diskState{card: health.NewCardMonitor()}}
+		events: map[string]*camEvents{}, stopping: map[string]bool{}, refs: map[string]onvif.CameraRef{}, lastThumb: map[string]time.Duration{}, disk: diskState{card: health.NewCardMonitor()}}
 }
 
 // Changed tells the manager that the cameras, their settings or the live
@@ -225,6 +238,7 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-ctx.Done():
 			m.stopEvents()
 			wg.Wait()
+			m.thWG.Wait()
 			return
 		case <-m.kick:
 			force = true
@@ -423,6 +437,9 @@ func (m *Manager) closeGap(ctx context.Context, cam string, at time.Time) bool {
 func (m *Manager) indexLoop(ctx context.Context) {
 	for sc := range m.d.Recorder.Closed(ctx) {
 		m.index(ctx, sc)
+		if sc.Profile == recorder.ProfileMain {
+			m.thumb(ctx, string(sc.Cam), "segment") // the next segment's start
+		}
 		m.markClosed(ctx, closedSegment{cam: string(sc.Cam), startMs: sc.StartMs, endMs: sc.EndMs})
 	}
 }

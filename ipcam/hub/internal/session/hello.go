@@ -89,6 +89,7 @@ func (s *Session) Hello(ctx context.Context, req *hubv1.HelloRequest) (*hubv1.He
 	res, err := s.hello(ctx, req)
 	if err != nil {
 		s.log.Warn("Hello refused; closing the session", "reason", helloReason(err))
+		s.m.refused(s, helloReason(err))
 		go s.closeSoon()
 		return nil, err
 	}

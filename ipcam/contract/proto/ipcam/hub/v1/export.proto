@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/time.proto";
+
+// ExportService exports recordings as MP4 files (§7.8, §8.5 step 6): moov
+// first, written in one pass, kept on the hub for 24 hours.
+service ExportService {
+  // CreateExport starts an export of a range or of a motion event with its
+  // pre-roll and post-roll.
+  rpc CreateExport(CreateExportRequest) returns (CreateExportResponse);
+  // WatchExport streams an export's progress until it ends.
+  rpc WatchExport(WatchExportRequest) returns (stream WatchExportResponse);
+  // DownloadExport sends the finished file on the call's bulk channel, or
+  // after the reply over HTTP, from an offset.
+  rpc DownloadExport(DownloadExportRequest) returns (DownloadExportResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+enum ExportState {
+  EXPORT_STATE_UNSPECIFIED = 0;
+  EXPORT_STATE_QUEUED = 1;
+  EXPORT_STATE_RUNNING = 2;
+  EXPORT_STATE_DONE = 3;
+  EXPORT_STATE_FAILED = 4;
+}
+
+message CreateExportRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  oneof range {
+    option (buf.validate.oneof).required = true;
+    ipcam.common.v1.TimeRange interval = 2;
+    string event_id = 3 [(buf.validate.field).string.min_len = 1];
+  }
+  string idempotency_key = 4 [(buf.validate.field).string.max_len = 128];
+}
+
+message CreateExportResponse {
+  string export_id = 1;
+  uint64 estimated_bytes = 2;
+}
+
+message WatchExportRequest {
+  string export_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message WatchExportResponse {
+  ExportState state = 1;
+  uint64 bytes_written = 2;
+  uint64 estimated_bytes = 3;
+  // A name for the saved file, such as "Poarta 2026-12-07 10-15-00.mp4".
+  string file_name = 4;
+  // The exported range: it starts on the keyframe at or before the asked
+  // start, and stops early at a gap.
+  ipcam.common.v1.TimeRange actual = 5;
+  // When the export can no longer be downloaded.
+  google.protobuf.Timestamp expires = 6;
+}
+
+message DownloadExportRequest {
+  string export_id = 1 [(buf.validate.field).string.min_len = 1];
+  int64 offset = 2 [(buf.validate.field).int64.gte = 0];
+}
+
+message DownloadExportResponse {
+  // The bytes sent, from offset to the end.
+  int64 length = 1;
+  // The whole file's SHA-256.
+  bytes sha256 = 2;
+}
+
+// ExportCreated is the audit details of "export.create" (P5): the asked
+// interval and the estimated size.
+message ExportCreated {
+  ipcam.common.v1.TimeRange range = 1;
+  int64 estimated_bytes = 2;
+}
