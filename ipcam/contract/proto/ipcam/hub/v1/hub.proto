@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/protocol.proto";
+import "ipcam/hub/v1/settings.proto";
+
+// HubService is the hub's own state and settings (§4.3, §7.2).
+service HubService {
+  // GetHubInfo returns who the hub is and how its components are.
+  rpc GetHubInfo(GetHubInfoRequest) returns (GetHubInfoResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetSettings returns the settings and their revision.
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // UpdateSettings replaces the settings when expected_config_revision is
+  // the current one; otherwise it fails with aborted and
+  // ERROR_REASON_CONFIG_CONFLICT and changes nothing (CTR-17).
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+}
+
+message GetHubInfoRequest {}
+
+message GetHubInfoResponse {
+  // The hub's UUIDv7.
+  string hub_id = 1;
+  ipcam.common.v1.ProtocolInfo protocol = 2;
+  google.protobuf.Timestamp started_at = 3;
+  // GOOS-GOARCH, such as "windows-amd64" or "linux-arm64".
+  string platform = 4;
+  // Sorted by component.
+  repeated ComponentHealth components = 5;
+}
+
+// ComponentHealth is the state of one of the hub's components (§13.1).
+message ComponentHealth {
+  // Such as "catalog", "config" or "audit".
+  string component = 1;
+  ComponentState state = 2;
+  // A machine-read detail, never shown as is; empty when OK.
+  string detail = 3;
+  // When the component entered this state.
+  google.protobuf.Timestamp since = 4;
+}
+
+enum ComponentState {
+  COMPONENT_STATE_UNSPECIFIED = 0;
+  COMPONENT_STATE_OK = 1;
+  COMPONENT_STATE_DEGRADED = 2;
+  COMPONENT_STATE_DOWN = 3;
+}
+
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  HubSettings settings = 1;
+  uint64 config_revision = 2;
+}
+
+message UpdateSettingsRequest {
+  HubSettings settings = 1 [(buf.validate.field).required = true];
+  // The revision the client read; 0 before any write.
+  uint64 expected_config_revision = 2;
+  // A repeat with the same key within 24 h returns the first answer (CTR-11).
+  string idempotency_key = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message UpdateSettingsResponse {
+  HubSettings settings = 1;
+  uint64 config_revision = 2;
+}

@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/time.proto";
+
+// AuditService reads the hub's hash-chained audit log (HUB-21).
+service AuditService {
+  // ListAuditEvents returns the events after after_seq, oldest first.
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+message ListAuditEventsRequest {
+  // 0 starts at the first event. page.page_token, when set, wins.
+  uint64 after_seq = 1;
+  ipcam.common.v1.PageRequest page = 2 [(buf.validate.field).required = true];
+}
+
+message ListAuditEventsResponse {
+  repeated AuditEvent events = 1;
+  ipcam.common.v1.PageResponse page = 2;
+}
+
+message AuditEvent {
+  uint64 seq = 1;
+  google.protobuf.Timestamp at = 2;
+  // "local" for the hub itself.
+  string device_id = 3;
+  // Such as "settings.update".
+  string action = 4;
+  string target = 5;
+  // The event's details, a deterministic protobuf encoding of a message
+  // the action names; empty when there are none.
+  bytes details = 6;
+}

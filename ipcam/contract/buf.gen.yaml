@@ -1,0 +1,22 @@
+version: v2
+managed:
+  enabled: true
+  disable:
+    - file_option: go_package
+      path: buf/validate
+  override:
+    - file_option: go_package_prefix
+      value: github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go
+plugins:
+  - local: protoc-gen-go
+    out: gen/go
+    opt: [paths=source_relative]
+  - local: protoc-gen-connect-go
+    out: gen/go
+    opt: [paths=source_relative]
+  - local: ../apps/packages/api/node_modules/.bin/protoc-gen-es
+    out: ../apps/packages/api/src/gen
+    opt:
+      - target=ts
+      - import_extension=js
+      - rewrite_imports=./buf/validate/**/*_pb.js:@bufbuild/protovalidate/gen

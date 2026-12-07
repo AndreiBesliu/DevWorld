@@ -1,0 +1,287 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// CameraService adds cameras, checks them and changes them (F2, spec 8.2).
+// A camera's password goes to the hub only in AddCameraRequest and
+// UpdateCameraRequest, is stored sealed, and is never in a response
+// (HUB-03, FLW-07). Every change carries expected_config_revision (CTR-17).
+service CameraService {
+  // AddCamera logs in once, then stores the camera with its sealed
+  // credentials. ProbeCamera runs the checks.
+  rpc AddCamera(AddCameraRequest) returns (AddCameraResponse);
+  // ProbeCamera runs the checks of spec 8.2's table, one step per check;
+  // the auth step comes first, as soon as the login succeeds (O9).
+  rpc ProbeCamera(ProbeCameraRequest) returns (stream ProbeCameraResponse);
+  // ApplyStreamProfile sets the proposed H.264 substream, only with
+  // consent (A6, FLW-08), then analyses the stream again.
+  rpc ApplyStreamProfile(ApplyStreamProfileRequest) returns (ApplyStreamProfileResponse);
+  rpc ListCameras(ListCamerasRequest) returns (ListCamerasResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetCamera(GetCameraRequest) returns (GetCameraResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UpdateCamera(UpdateCameraRequest) returns (UpdateCameraResponse);
+  rpc RemoveCamera(RemoveCameraRequest) returns (RemoveCameraResponse);
+  // GetSnapshot returns the camera's JPEG snapshot (T18).
+  rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetSecurityWarnings(GetSecurityWarningsRequest) returns (GetSecurityWarningsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// Camera is a camera as the hub reports it; it has no password field.
+message Camera {
+  string id = 1;
+  string name = 2;
+  string vendor = 3;
+  string model = 4;
+  string firmware = 5;
+  string host = 6;
+  uint32 onvif_port = 7;
+  CameraSource source = 8;
+  repeated StreamInfo streams = 9;
+  CameraCapabilities caps = 10;
+  // The camera's clock minus the hub's, measured at the last probe.
+  int64 time_offset_ms = 11;
+  bool has_credentials = 12;
+  CameraHealth health = 13;
+}
+
+enum CameraSource {
+  CAMERA_SOURCE_UNSPECIFIED = 0;
+  // Found or added by IP, with ONVIF.
+  CAMERA_SOURCE_ONVIF = 1;
+  // Added by an RTSP URL: stream only, no ONVIF (spec 8.2 step 7).
+  CAMERA_SOURCE_RTSP_URL = 2;
+}
+
+enum StreamProfile {
+  STREAM_PROFILE_UNSPECIFIED = 0;
+  STREAM_PROFILE_MAIN = 1;
+  STREAM_PROFILE_SUB = 2;
+}
+
+// StreamInfo is what the analysis of one stream found.
+message StreamInfo {
+  StreamProfile profile = 1;
+  // "h264" or "h265".
+  string codec = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  double fps = 5;
+  uint32 gop_frames = 6;
+  bool b_frames = 7;
+  uint32 bitrate_kbps = 8;
+  bool smart_codec = 9;
+  // H.264, GOP = fps, no B-frames (A6).
+  bool substream_ok = 10;
+  // The RTSP path and query, never with user info.
+  string rtsp_path = 11;
+}
+
+message CameraCapabilities {
+  bool onvif = 1;
+  bool events = 2;
+  bool snapshot = 3;
+  PtzCapabilities ptz = 4;
+}
+
+// PtzCapabilities lists only what the probe confirmed (FLW-09).
+message PtzCapabilities {
+  bool pan = 1;
+  bool tilt = 2;
+  bool zoom = 3;
+  bool presets = 4;
+}
+
+message CameraHealth {
+  CameraHealthState state = 1;
+  // A machine-read detail, such as "clock_skew_ms=120000".
+  string detail = 2;
+  google.protobuf.Timestamp since = 3;
+}
+
+enum CameraHealthState {
+  CAMERA_HEALTH_STATE_UNSPECIFIED = 0;
+  CAMERA_HEALTH_STATE_OK = 1;
+  CAMERA_HEALTH_STATE_DEGRADED = 2;
+  CAMERA_HEALTH_STATE_DOWN = 3;
+}
+
+message OnvifTarget {
+  string host = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+  }];
+  // 0 means 80.
+  uint32 port = 2 [(buf.validate.field).uint32.lte = 65535];
+}
+
+message AddCameraRequest {
+  oneof target {
+    option (buf.validate.oneof).required = true;
+    OnvifTarget onvif = 1;
+    // rtsp:// with or without user info; user info here wins over username
+    // and password.
+    string rtsp_url = 2 [(buf.validate.field).string = {
+      max_len: 2048
+      prefix: "rtsp"
+    }];
+  }
+  string username = 3 [(buf.validate.field).string.max_len = 128];
+  string password = 4 [(buf.validate.field).string.max_len = 128];
+  string name = 5 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[^\\p{Cc}]*$"
+  }];
+  uint64 expected_config_revision = 6;
+}
+
+message AddCameraResponse {
+  Camera camera = 1;
+  uint64 config_revision = 2;
+}
+
+message ProbeCameraRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  // The PTZ check moves the camera a little only with this (spec 8.2).
+  bool allow_motion = 2;
+}
+
+enum ProbeCheck {
+  PROBE_CHECK_UNSPECIFIED = 0;
+  PROBE_CHECK_AUTH = 1;
+  PROBE_CHECK_CLOCK = 2;
+  PROBE_CHECK_STREAMS = 3;
+  PROBE_CHECK_SUBSTREAM = 4;
+  PROBE_CHECK_EVENTS = 5;
+  PROBE_CHECK_PTZ = 6;
+  PROBE_CHECK_SECURITY = 7;
+}
+
+enum ProbeState {
+  PROBE_STATE_UNSPECIFIED = 0;
+  PROBE_STATE_RUNNING = 1;
+  PROBE_STATE_OK = 2;
+  PROBE_STATE_WARNING = 3;
+  PROBE_STATE_FAILED = 4;
+  // Not run: it needs something the user has not given, such as
+  // allow_motion, or a service the hub does not have yet.
+  PROBE_STATE_SKIPPED = 5;
+}
+
+// ProbeCameraResponse is one step of the probe.
+message ProbeCameraResponse {
+  ProbeCheck check = 1;
+  ProbeState state = 2;
+  // Machine-read; the app translates it. Such as "gop_too_long".
+  string reason = 3;
+  // Machine-read values for the text, such as "gop_frames=24".
+  map<string, string> params = 4;
+  // The vendor guide that fixes it, when there is one.
+  string guide_id = 5;
+  // The camera as it is after this step.
+  Camera camera = 6;
+}
+
+message ApplyStreamProfileRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  StreamProfile profile = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    in: [2]
+  }];
+  // The user pressed "Aplică" (FLW-08).
+  bool consent = 3 [(buf.validate.field).bool.const = true];
+  uint64 expected_config_revision = 4;
+}
+
+message ApplyStreamProfileResponse {
+  StreamInfo stream = 1;
+  uint64 config_revision = 2;
+}
+
+message ListCamerasRequest {}
+
+message ListCamerasResponse {
+  repeated Camera cameras = 1;
+}
+
+message GetCameraRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetCameraResponse {
+  Camera camera = 1;
+}
+
+message UpdateCameraRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  // Unset fields stay as they are.
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[^\\p{Cc}]*$"
+  }];
+  // Both set together: new credentials, checked by one login first.
+  optional string username = 3 [(buf.validate.field).string.max_len = 128];
+  optional string password = 4 [(buf.validate.field).string.max_len = 128];
+  uint64 expected_config_revision = 5;
+}
+
+message UpdateCameraResponse {
+  Camera camera = 1;
+  uint64 config_revision = 2;
+}
+
+message RemoveCameraRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+  uint64 expected_config_revision = 2;
+}
+
+message RemoveCameraResponse {
+  uint64 config_revision = 1;
+}
+
+message GetSnapshotRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetSnapshotResponse {
+  // At most 2 MiB.
+  bytes jpeg = 1;
+}
+
+message GetSecurityWarningsRequest {
+  string camera_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetSecurityWarningsResponse {
+  repeated SecurityWarning warnings = 1;
+}
+
+enum SecurityWarningKind {
+  SECURITY_WARNING_KIND_UNSPECIFIED = 0;
+  SECURITY_WARNING_KIND_DEFAULT_PASSWORD = 1;
+  SECURITY_WARNING_KIND_WEAK_ADMIN = 2;
+  SECURITY_WARNING_KIND_EXPOSED_PORTS = 3;
+  SECURITY_WARNING_KIND_VULNERABLE_FIRMWARE = 4;
+}
+
+message SecurityWarning {
+  SecurityWarningKind kind = 1;
+  // False when the check could not run; reason then says why.
+  bool checked = 2;
+  string reason = 3;
+  map<string, string> params = 4;
+  // When the warning may be retried, such as after a lockout.
+  google.protobuf.Duration retry_after = 5;
+}

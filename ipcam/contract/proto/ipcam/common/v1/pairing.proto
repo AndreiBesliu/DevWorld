@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package ipcam.common.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "ipcam/common/v1/permission.proto";
+
+// PairingTicket is what the hub's QR code and pairing/ticket.txt carry
+// (spec 7.8, T19, T42): in Phases 0-1, without a domain, the QR holds only
+// this message in base64url. The app pins hub_public_key from it; the
+// secret never reaches the cloud, which sees only an HMAC made with it.
+message PairingTicket {
+  // The hub's UUIDv7.
+  string hub_id = 1 [(buf.validate.field).string.uuid = true];
+  // The Ed25519 public key of the hub's identity (HIK).
+  bytes hub_public_key = 2 [(buf.validate.field).bytes.len = 32];
+  // Names this ticket, so the hub can find it without the secret.
+  string ticket_id = 3 [(buf.validate.field).string.uuid = true];
+  // 128 bits, single use (FLW-01).
+  bytes secret = 4 [(buf.validate.field).bytes.len = 16];
+  // 10 min after issue.
+  google.protobuf.Timestamp expires_at = 5 [(buf.validate.field).required = true];
+  // Empty until the cloud exists (Phase 1b).
+  string cloud_url = 6;
+  // 16 random bytes in base32 (T25).
+  string dns_label = 7 [(buf.validate.field).string.max_len = 32];
+  // The hub's private LAN addresses, as hints (F1.X2).
+  repeated string lan_ips = 8 [(buf.validate.field).repeated = {
+    max_items: 16
+    items: {
+      string: {ip: true}
+    }
+  }];
+}
+
+// PairingResult is the hub's answer to a claim, signed with HIK (spec 8.1
+// step 6).
+message PairingResult {
+  string hub_id = 1;
+  // The device key (DK) the hub now trusts, as SPKI.
+  bytes device_public_key = 2;
+  // The device's grant: in the MVP, the owner's, with every permission.
+  Grant grant = 3;
+}

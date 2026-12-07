@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+
+// DiscoveryService finds cameras on the hub's LAN (F2, D1). The scan logs
+// in nowhere.
+service DiscoveryService {
+  // StartScan streams each camera found, again whenever it learns more,
+  // and ends after at most 30 s.
+  rpc StartScan(StartScanRequest) returns (stream StartScanResponse);
+  // GetVendorGuide names the guide that fixes topic on vendor's cameras.
+  rpc GetVendorGuide(GetVendorGuideRequest) returns (GetVendorGuideResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+message StartScanRequest {}
+
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_ON = 1;
+  SERVICE_STATE_OFF = 2;
+  SERVICE_STATE_UNKNOWN = 3;
+}
+
+// StartScanResponse is one camera found, as known so far.
+message StartScanResponse {
+  string host = 1;
+  repeated uint32 ports = 2;
+  string vendor = 3;
+  string model = 4;
+  string firmware = 5;
+  ServiceState onvif = 6;
+  ServiceState rtsp = 7;
+  // The MAC's first three bytes, "aa:bb:cc", when the OS shows them.
+  string mac_oui = 8;
+  // The ONVIF port to add it with, 0 when none was found.
+  uint32 onvif_port = 9;
+}
+
+enum GuideTopic {
+  GUIDE_TOPIC_UNSPECIFIED = 0;
+  GUIDE_TOPIC_ONVIF_OFF = 1;
+  GUIDE_TOPIC_RTSP_OFF = 2;
+  GUIDE_TOPIC_CAMERA_ACCOUNT = 3;
+  GUIDE_TOPIC_CREATE_USER = 4;
+  GUIDE_TOPIC_MANUAL_SUBSTREAM = 5;
+  GUIDE_TOPIC_NTP = 6;
+}
+
+message GetVendorGuideRequest {
+  string vendor = 1 [(buf.validate.field).string.max_len = 64];
+  GuideTopic topic = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+message GetVendorGuideResponse {
+  // Such as "hikvision.onvif_off"; the app holds the texts.
+  string guide_id = 1;
+}

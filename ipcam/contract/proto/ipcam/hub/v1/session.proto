@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "ipcam/common/v1/permission.proto";
+import "ipcam/common/v1/protocol.proto";
+
+// SessionService authenticates a WebRTC session (spec 7.8, CTR-10). Hello
+// is the session's first call: any other call before it gets
+// unauthenticated and the hub closes the session.
+service SessionService {
+  rpc Hello(HelloRequest) returns (HelloResponse);
+}
+
+// HelloRequest binds the device to the session's DTLS channel: signature
+// is the device key's (DK, ECDSA P-256, IEEE-P1363 r||s) over the
+// transcript "ipcam-rtc-v1" || "client" || session_id || client DTLS
+// fingerprint || hub DTLS fingerprint || client_nonce.
+message HelloRequest {
+  ipcam.common.v1.ProtocolInfo protocol = 1 [(buf.validate.field).required = true];
+  // DK as SPKI (DER).
+  bytes device_public_key = 2 [(buf.validate.field).bytes = {
+    min_len: 26
+    max_len: 128
+  }];
+  bytes client_nonce = 3 [(buf.validate.field).bytes.len = 32];
+  bytes signature = 4 [(buf.validate.field).bytes.len = 64];
+  // Reserved for the backup proof of §10.5 (Phase 3).
+  reserved 5;
+  reserved "enrollment_proof";
+}
+
+// HelloResponse's signature is HIK's (Ed25519) over the same transcript
+// with the role "hub".
+message HelloResponse {
+  string hub_id = 1;
+  ipcam.common.v1.ProtocolInfo protocol = 2;
+  ipcam.common.v1.Grant grant = 3;
+  bytes signature = 4;
+}

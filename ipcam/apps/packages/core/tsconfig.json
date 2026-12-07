@@ -9,7 +9,7 @@
     // not typecheck in them. The tests get Node's types from tsconfig.test.json.
     "types": []
   },
-  "include": ["agerange"],
+  "include": ["agerange", "i18n"],
   // The tests and their fixtures read the golden files with node:* modules.
-  "exclude": ["agerange/**/*.test.ts", "agerange/fixtures.ts"]
+  "exclude": ["agerange/**/*.test.ts", "agerange/fixtures.ts", "i18n/**/*.test.ts"]
 }

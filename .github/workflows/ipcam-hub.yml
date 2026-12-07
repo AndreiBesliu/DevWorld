@@ -1,0 +1,141 @@
+name: ipcam-hub
+
+# The Phase 1 hub (plans F1-01 2026-11-29-phase1-01-contract-and-hubd.md, F1-03 live LAN and F1-04 recording): ipcam-hub serve
+# and its packages, and the generated Go contract, on Linux and Windows. The whole hub
+# module's tests, the recorder's and the uploads' with their MediaMTX fork and media,
+# keep running in ipcam-spike-recording and ipcam-spike-upload; this workflow vets the
+# whole module, lints it, and tests the Phase 1 packages and the generated code, so that
+# a contract change alone also checks the hub.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'ipcam/hub/**'
+      - 'ipcam/contract/**'
+      - 'ipcam/go.work'
+      - 'ipcam/go.work.sum'
+      - 'ipcam/tools/go.mod'
+      - 'ipcam/tools/go.sum'
+      - 'ipcam/tools/scripts/annotate.sh'
+      - '.github/workflows/ipcam-hub.yml'
+  pull_request:
+    paths:
+      - 'ipcam/hub/**'
+      - 'ipcam/contract/**'
+      - 'ipcam/go.work'
+      - 'ipcam/go.work.sum'
+      - 'ipcam/tools/go.mod'
+      - 'ipcam/tools/go.sum'
+      - 'ipcam/tools/scripts/annotate.sh'
+      - '.github/workflows/ipcam-hub.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipcam-hub-${{ github.ref }}
+  cancel-in-progress: true
+
+# Job logs cannot be read from everywhere, check-run annotations can, so the last step
+# puts a failed step's go test failures (or the end of its log) in an annotation.
+jobs:
+  hub:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ipcam
+    env:
+      # The Phase 1 packages; cmd/ipcam-hub is tested for serve only (its other tests
+      # belong to the spike workflows).
+      PKGS: >-
+        ./hub/internal/audit/... ./hub/internal/cameras/... ./hub/internal/catalog/... ./hub/internal/config/...
+        ./hub/internal/crypto/... ./hub/internal/datadir/... ./hub/internal/health/... ./hub/internal/lanapi/...
+        ./hub/internal/live/... ./hub/internal/logging/... ./hub/internal/pairing/... ./hub/internal/rpc/...
+        ./hub/internal/recording/... ./hub/internal/rtcbridge/... ./hub/internal/rules/... ./hub/internal/session/...
+        ./contract/gen/go/...
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ipcam/go.work
+          cache-dependency-path: |
+            ipcam/hub/go.sum
+            ipcam/contract/gen/go/go.sum
+            ipcam/tools/go.sum
+            ipcam/hub/third_party/mediamtx/go.sum
+      - name: Build the MediaMTX fork
+        # serve's recording tests (F1-04) run the fork; the e2e tests need it.
+        id: fork-build
+        working-directory: ipcam/hub/third_party/mediamtx
+        env:
+          GOWORK: 'off'
+        run: |
+          set -o pipefail
+          exe=""
+          [[ "${RUNNER_OS}" == Windows ]] && exe=".exe"
+          {
+            go build -o "${RUNNER_TEMP}/bin/mediamtx${exe}" . &&
+              echo "MEDIAMTX_BIN=${RUNNER_TEMP}/bin/mediamtx${exe}" >> "${GITHUB_ENV}"
+          } 2>&1 | tee "${RUNNER_TEMP}/fork-build.log"
+      - name: Vet
+        id: vet
+        run: |
+          set -o pipefail
+          go vet ./hub/... ./contract/gen/go/... 2>&1 | tee "${RUNNER_TEMP}/vet.log"
+      - name: Lint
+        # Once, on Linux: the linters' results do not depend on the runner.
+        if: runner.os == 'Linux'
+        id: lint
+        run: |
+          set -o pipefail
+          go tool golangci-lint run ./hub/... 2>&1 | tee "${RUNNER_TEMP}/lint.log"
+      - name: Test
+        # -count=1: a cached result would hide a flaky test. -race needs cgo, which the
+        # Linux runner has; the Windows job runs the same tests without it, as the spike
+        # workflows do.
+        id: test
+        env:
+          # The recording tests fail instead of skipping without the fork.
+          RECSPIKE_REQUIRE_MEDIAMTX: '1'
+        run: |
+          set -o pipefail
+          race=()
+          [[ "${RUNNER_OS}" == Linux ]] && race=(-race)
+          {
+            go test -count=1 "${race[@]}" ${PKGS} &&
+              go test -count=1 "${race[@]}" -run '^(TestServe_|TestNextBackup$|TestSentinel_|TestE2E_|TestPorts_)' ./hub/cmd/ipcam-hub/
+          } 2>&1 | tee "${RUNNER_TEMP}/test.log"
+      - name: Fuzz the UpdateSettings and AddCamera handlers and the rtc.v1 frame decoder
+        if: runner.os == 'Linux'
+        id: fuzz
+        run: |
+          set -o pipefail
+          {
+            go test -run '^$' -fuzz '^FuzzHubService_UpdateSettings$' -fuzztime 30s ./hub/internal/rpc/ &&
+              go test -run '^$' -fuzz '^FuzzCameraService_AddCamera$' -fuzztime 30s ./hub/internal/rpc/ &&
+              go test -run '^$' -fuzz '^FuzzFrameDecode$' -fuzztime 30s ./hub/internal/rtcbridge/
+          } 2>&1 | tee "${RUNNER_TEMP}/fuzz.log"
+      - name: Show failures as annotations
+        if: failure()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          for id in $(jq -r 'to_entries[] | select(.value.outcome == "failure") | .key' <<< "${STEPS}"); do
+            log="${RUNNER_TEMP}/${id}.log"
+            [[ -f "${log}" ]] || continue
+            if grep -qE -- '^(--- FAIL|FAIL)' "${log}"; then
+              grep -E -- '^(--- FAIL|FAIL|panic:|# |\S+\.go:[0-9]+:|\s+\S+_test\.go:[0-9]+:)' "${log}" |
+                tools/scripts/annotate.sh "${id} (${RUNNER_OS})" 60
+            else
+              tail -n 60 "${log}" | tools/scripts/annotate.sh "${id} (${RUNNER_OS})" 60
+            fi
+          done
+          true

@@ -90,6 +90,10 @@ type trackFrag struct {
 	dataOff   int64 // where the first sample's data is; -1 when the trun gives no data_offset
 	durations []uint32
 	sizes     []uint32
+	// sync tells which samples a decoder can start at: every sample when
+	// the trun has no sample flags, as MediaMTX writes a part without a
+	// non-sync sample.
+	sync []bool
 }
 
 // part is a moof and its mdat.
@@ -107,6 +111,7 @@ type recording struct {
 	mvhdDurLen int   // 4 or 8 bytes
 	mvhdScale  uint32
 	timescales map[uint32]uint32 // track ID → timescale
+	codecs     map[uint32]string // track ID → its sample entry, such as "avc1"
 	parts      []part            // the complete parts
 	end        int64             // the end of the last complete box
 	torn       *part             // a part whose moof is whole and whose mdat is cut
@@ -125,7 +130,7 @@ func walk(r io.ReaderAt, size int64) (*recording, error) { return walkParts(r, s
 // part as it finds it: walk reads nothing before the end of that part
 // afterwards. An error of visit ends the walk.
 func walkParts(r io.ReaderAt, size int64, visit func(p part) error) (*recording, error) {
-	rec := &recording{timescales: map[uint32]uint32{}}
+	rec := &recording{timescales: map[uint32]uint32{}, codecs: map[uint32]string{}}
 	ftyp, ok, err := readBox(r, 0, size)
 	if err != nil {
 		return nil, err
@@ -279,11 +284,12 @@ func (rec *recording) readMoov(r io.ReaderAt, moov box) error {
 				rec.mvhdDurOff, rec.mvhdDurLen = b.off+8+16, 4
 			}
 		case "trak":
-			id, scale, err := readTrak(body, b.off)
+			id, scale, entry, err := readTrak(body, b.off)
 			if err != nil {
 				return err
 			}
 			rec.timescales[id] = scale
+			rec.codecs[id] = entry
 		}
 		return nil
 	})
@@ -296,9 +302,10 @@ func (rec *recording) readMoov(r io.ReaderAt, moov box) error {
 	return nil
 }
 
-// readTrak returns the track ID from the tkhd and the timescale from the
-// mdhd of a trak whose payload is body.
-func readTrak(body []byte, off int64) (id, scale uint32, err error) {
+// readTrak returns the track ID from the tkhd, the timescale from the
+// mdhd and the type of the first sample entry of the stsd ("avc1", "hvc1",
+// "hev1", or "" when there is none) of a trak whose payload is body.
+func readTrak(body []byte, off int64) (id, scale uint32, entry string, err error) {
 	err = children(body, off+8, 0, len(body), func(b box, payload []byte) error {
 		switch b.typ {
 		case "tkhd":
@@ -313,17 +320,19 @@ func readTrak(body []byte, off int64) (id, scale uint32, err error) {
 			id = binary.BigEndian.Uint32(payload[at:])
 		case "mdia":
 			return children(payload, b.off+8, 0, len(payload), func(c box, p []byte) error {
-				if c.typ != "mdhd" {
-					return nil
+				switch c.typ {
+				case "mdhd":
+					at := 12
+					if len(p) > 0 && p[0] == 1 {
+						at = 20
+					}
+					if len(p) < at+4 {
+						return errNotRecording
+					}
+					scale = binary.BigEndian.Uint32(p[at:])
+				case "minf":
+					entry = sampleEntry(p, c.off+8)
 				}
-				at := 12
-				if len(p) > 0 && p[0] == 1 {
-					at = 20
-				}
-				if len(p) < at+4 {
-					return errNotRecording
-				}
-				scale = binary.BigEndian.Uint32(p[at:])
 				return nil
 			})
 		}
@@ -332,7 +341,27 @@ func readTrak(body []byte, off int64) (id, scale uint32, err error) {
 	if err == nil && (id == 0 || scale == 0) {
 		err = errNotRecording
 	}
-	return id, scale, err
+	return id, scale, entry, err
+}
+
+// sampleEntry is the type of the first sample entry under minf/stbl/stsd,
+// "" when there is none.
+func sampleEntry(minf []byte, off int64) string {
+	var entry string
+	_ = children(minf, off, 0, len(minf), func(b box, stbl []byte) error {
+		if b.typ != "stbl" {
+			return nil
+		}
+		return children(stbl, b.off+8, 0, len(stbl), func(c box, stsd []byte) error {
+			// version and flags, the entry count, then the first entry's
+			// size and type.
+			if c.typ == "stsd" && len(stsd) >= 16 {
+				entry = string(stsd[12:16])
+			}
+			return nil
+		})
+	})
+	return entry
 }
 
 // The trun flags and the tfhd flags that walk reads.
@@ -348,6 +377,8 @@ const (
 	tfhdDuration       = 0x08
 	tfhdSize           = 0x10
 	tfhdSampleFlags    = 0x20
+	// sampleNonSync is sample_is_non_sync_sample in a sample's flags.
+	sampleNonSync = 1 << 16
 )
 
 // readMoof reads the trafs of a whole moof. A moof that cannot be parsed is
@@ -457,7 +488,12 @@ func (f *trackFrag) readTrun(b box, p []byte, base int64, defaultDuration, defau
 		f.dataOff = base + int64(int32(binary.BigEndian.Uint32(p[at:]))) //nolint:gosec // a signed offset by the spec
 		at += 4
 	}
+	firstFlags, haveFirst := uint32(0), false
 	if flags&trunFirstFlags != 0 {
+		if len(p) < at+4 {
+			return errNotRecording
+		}
+		firstFlags, haveFirst = binary.BigEndian.Uint32(p[at:]), true
 		at += 4
 	}
 	for _, flag := range []uint32{trunDuration, trunSize, trunFlags, trunCTO} {
@@ -469,15 +505,20 @@ func (f *trackFrag) readTrun(b box, p []byte, base int64, defaultDuration, defau
 		return errNotRecording
 	}
 	f.trunOff, f.trunSize, f.count = b.off, b.size, count
-	f.durations, f.sizes = make([]uint32, count), make([]uint32, count)
+	f.durations, f.sizes, f.sync = make([]uint32, count), make([]uint32, count), make([]bool, count)
 	for i := range count {
 		e := p[int64(at)+i*f.entrySize:]
-		f.durations[i], f.sizes[i] = defaultDuration, defaultSize
+		f.durations[i], f.sizes[i], f.sync[i] = defaultDuration, defaultSize, true
 		if flags&trunDuration != 0 {
 			f.durations[i], e = binary.BigEndian.Uint32(e), e[4:]
 		}
 		if flags&trunSize != 0 {
-			f.sizes[i] = binary.BigEndian.Uint32(e)
+			f.sizes[i], e = binary.BigEndian.Uint32(e), e[4:]
+		}
+		if flags&trunFlags != 0 {
+			f.sync[i] = binary.BigEndian.Uint32(e)&sampleNonSync == 0
+		} else if i == 0 && haveFirst {
+			f.sync[i] = firstFlags&sampleNonSync == 0
 		}
 	}
 	return nil

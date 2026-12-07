@@ -6,6 +6,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["agerange", "*.ts"],
+  "include": ["agerange", "i18n", "*.ts"],
   "exclude": []
 }

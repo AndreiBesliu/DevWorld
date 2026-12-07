@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package ipcam.hub.v1;
+
+import "buf/validate/validate.proto";
+import "ipcam/common/v1/pairing.proto";
+
+// LanService is the hub's only API on LAN HTTPS (spec 7.8, T12): identity,
+// local pairing (F1.X2) and local signaling. It is never served on the
+// data channel.
+service LanService {
+  rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc PairDevice(PairDeviceRequest) returns (PairDeviceResponse);
+  rpc Offer(OfferRequest) returns (OfferResponse);
+  rpc Trickle(TrickleRequest) returns (TrickleResponse);
+}
+
+message GetIdentityRequest {
+  bytes nonce = 1 [(buf.validate.field).bytes.len = 32];
+}
+
+// signature is HIK's over "ipcam-lan-id-v1" || nonce || hub_id ||
+// SHA-256(SPKI of the TLS certificate that served this answer) (spec
+// 11.5): browsers check it without the SPKI part, native shells with it.
+message GetIdentityResponse {
+  string hub_id = 1;
+  bytes hub_public_key = 2;
+  // The first 16 hex digits of SHA-256(HIK public), in groups of 4 (T24).
+  string fingerprint = 3;
+  // Whether the hub has an owner.
+  bool owned = 4;
+  bytes signature = 5;
+  // The signature without the SPKI part, for clients that cannot read the
+  // certificate (spec 11.5 mode 1).
+  bytes signature_no_spki = 6;
+}
+
+// PairDeviceRequest claims the hub with a ticket (spec 8.1 steps 5-6, X2):
+// proof = HMAC-SHA256(ticket secret, "ipcam-claim-v1" || hub_id ||
+// account_id || device_public_key || nonce), with account_id empty until
+// accounts exist (Phase 1b).
+message PairDeviceRequest {
+  string ticket_id = 1 [(buf.validate.field).string.uuid = true];
+  // DK as SPKI (DER).
+  bytes device_public_key = 2 [(buf.validate.field).bytes = {
+    min_len: 26
+    max_len: 128
+  }];
+  bytes nonce = 3 [(buf.validate.field).bytes.len = 16];
+  bytes proof = 4 [(buf.validate.field).bytes.len = 32];
+  // Shown in the device list, such as "Galaxy A54".
+  string device_name = 5 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+// signature is HIK's over the deterministic encoding of result.
+message PairDeviceResponse {
+  ipcam.common.v1.PairingResult result = 1;
+  bytes signature = 2;
+}
+
+message OfferRequest {
+  string offer_sdp = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 65536
+  }];
+}
+
+// signature is HIK's over sha256(offer) || answer || session_id (spec
+// 8.3 step 3).
+message OfferResponse {
+  string session_id = 1;
+  string answer_sdp = 2;
+  bytes signature = 3;
+}
+
+message TrickleRequest {
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  // One ICE candidate line, "candidate:..."; empty ends the candidates.
+  string candidate = 2 [(buf.validate.field).string.max_len = 1024];
+}
+
+message TrickleResponse {}

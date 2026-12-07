@@ -39,6 +39,11 @@ The other upstream tests are not run. Some of them fail in the fork because of M
   - **Files touched.** `go.mod`, `go.sum`.
   - **Test.** The fork's patch tests and its recorder tests in the `recorder` and `windows` jobs; the fork's govulncheck and license steps cover the new modules (all BSD-3-Clause or MIT).
   - **Rebase status.** Redo with `GOWORK=off go mod tidy` after the re-vendor; v1.21.2 already requires mediacommon v2.9.6.
+- `replace github.com/AndreiBesliu/DevWorld/ipcam/contract/gen/go => ../../../contract/gen/go` and the indirect `google.golang.org/protobuf` v1.36.11 → v1.36.12, by `go mod edit -replace` and `GOWORK=off go mod tidy` once the hub requires the generated contract (F1-01).
+  - **Why.** The hub's `go.mod` requires the contract module at `v0.0.0`, which only a replace resolves, and a replace in the hub's `go.mod` does not reach the fork. The fork imports no contract package; the module only has to be in its graph. protobuf v1.36.12 is the version the contract module requires.
+  - **Files touched.** `go.mod`, `go.sum`.
+  - **Test.** The fork's build and patch tests in the `recorder`, `upload` and `windows` jobs.
+  - **Rebase status.** Redo with `go mod edit -replace` and `GOWORK=off go mod tidy` after the re-vendor.
 
 ### MTX-0: own module path, no rpiCamera source, committed go:generate outputs
 
